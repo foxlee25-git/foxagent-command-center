@@ -33,6 +33,9 @@ function parseDataDir() {
 const DATA_DIR = parseDataDir();
 const STATE_FILE = path.join(DATA_DIR, "state.json");
 const SIDECARS_DIR = path.join(os.homedir(), ".gemini", "config", "sidecars");
+const USER_SKILLS_DIR = path.join(os.homedir(), ".gemini", "config", "skills");
+const USER_PLUGINS_DIR = path.join(os.homedir(), ".gemini", "config", "plugins");
+const BUILTIN_SKILLS_DIR = path.join(os.homedir(), ".gemini", "antigravity", "builtin", "skills");
 
 function uid(prefix = "id") {
   return `${prefix}_${crypto.randomBytes(4).toString("hex")}`;
@@ -272,10 +275,11 @@ function defaultWorkflows() {
 function defaultState() {
   const ts = nowIso();
   return {
-    version: 2,
+    version: 3,
     theme: "obsidian-studio",
     repos: [],
     drafts: [],
+    skillWrappers: {},
     engines: defaultEngines(),
     workflows: defaultWorkflows(),
     tasks: [
@@ -450,6 +454,201 @@ async function fetchLiveConversations() {
     starred: Boolean(c.annotations?.starred),
   }));
   return { connected: true, reason: null, items };
+}
+
+// ---------------------------------------------------------------------------
+// Skill Discovery, Auto-UI Schema Inference & Installer
+// ---------------------------------------------------------------------------
+function parseSkillMarkdown(raw, fallbackName) {
+  let name = fallbackName;
+  let description = "";
+  let body = raw;
+  const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (fmMatch) {
+    const fm = fmMatch[1];
+    body = fmMatch[2] || "";
+    const nameM = fm.match(/^name:\s*(.+)$/m);
+    if (nameM) name = nameM[1].trim().replace(/^['"]|['"]$/g, "");
+    const descMulti = fm.match(/^description:\s*>-?\r?\n((?:[ \t]+.+\r?\n?)+)/m);
+    const descSingle = fm.match(/^description:\s*(.+)$/m);
+    if (descMulti) {
+      description = descMulti[1].replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim();
+    } else if (descSingle) {
+      description = descSingle[1].trim().replace(/^['"]|['"]$/g, "");
+    }
+  }
+  const headings = (body.match(/^#{2,3}\s+(.+)$/gm) || [])
+    .map((h) => h.replace(/^#{2,3}\s+/, "").trim())
+    .filter((h) => h.length > 0 && h.length < 48)
+    .slice(0, 6);
+  const snippet = body
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/[#>*`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 260);
+  return { name, description, headings, snippet };
+}
+
+function inferDefaultWrapper(skill) {
+  const hay = `${skill.name} ${skill.description} ${skill.snippet}`.toLowerCase();
+  let icon = "🧩";
+  let category = "通用技能";
+  let defaultEngine = "antigravity";
+  const fields = [];
+
+  if (/git|repo|code|review|supervisor|test|build|debug/.test(hay)) {
+    icon = "🛡️";
+    category = "开发与监工";
+    fields.push({
+      key: "repoPath",
+      label: "目标仓库 / 目录路径",
+      type: "text",
+      placeholder: "如 D:\\work\\my-project（留空用当前工作区）",
+      defaultValue: "",
+    });
+  } else if (/intel|news|trend|rss|hot|search|market|finance|competitor|热点|情报/.test(hay)) {
+    icon = "🔥";
+    category = "热点与情报";
+    fields.push({
+      key: "topic",
+      label: "追踪主题 / 关键词",
+      type: "text",
+      placeholder: "如 AI Agent、美股科技、竞品动态",
+      defaultValue: "",
+    });
+    fields.push({
+      key: "timeRange",
+      label: "时间范围",
+      type: "select",
+      options: ["最近 6 小时", "最近 24 小时", "最近 7 天"],
+      defaultValue: "最近 24 小时",
+    });
+  } else if (/ui|design|html|widget|app|frontend|style|页面|像素/.test(hay)) {
+    icon = "🎨";
+    category = "UI 与前端";
+    fields.push({
+      key: "style",
+      label: "视觉风格偏好",
+      type: "select",
+      options: ["像素工作室风", "极简现代", "赛博霓虹", "浅色治愈"],
+      defaultValue: "像素工作室风",
+    });
+  } else if (/mail|gmail|doc|write|article|blog|copy|小红书|公众号|文案/.test(hay)) {
+    icon = "✍️";
+    category = "内容与办公";
+    fields.push({
+      key: "tone",
+      label: "语气 / 风格",
+      type: "select",
+      options: ["专业干练", "爆款种草", "深度研报", "轻松口语"],
+      defaultValue: "专业干练",
+    });
+  } else if (/schedule|cron|automation|workflow|定时/.test(hay)) {
+    icon = "⏱️";
+    category = "自动化调度";
+    fields.push({
+      key: "cadence",
+      label: "执行频率",
+      type: "select",
+      options: ["每 30 分钟", "每小时", "每天 09:00", "每周一 09:00"],
+      defaultValue: "每天 09:00",
+    });
+  }
+
+  fields.push({
+    key: "goal",
+    label: "本次任务要求 / 输入内容",
+    type: "textarea",
+    placeholder: `告诉 ${skill.name} 你想完成什么…`,
+    defaultValue: "",
+  });
+
+  return {
+    displayName: skill.name,
+    icon,
+    category,
+    defaultEngine,
+    fields,
+  };
+}
+
+async function scanSkillsFromDir(baseDir, scope, pluginName = "") {
+  const found = [];
+  try {
+    const entries = await fs.readdir(baseDir, { withFileTypes: true });
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const skillFile = path.join(baseDir, ent.name, "SKILL.md");
+      try {
+        const raw = await fs.readFile(skillFile, "utf-8");
+        const parsed = parseSkillMarkdown(raw, ent.name);
+        const id = `${scope}:${pluginName ? `${pluginName}/` : ""}${ent.name}`;
+        found.push({
+          id,
+          slug: ent.name,
+          scope,
+          pluginName,
+          filePath: skillFile,
+          name: parsed.name,
+          description: parsed.description,
+          headings: parsed.headings,
+          snippet: parsed.snippet,
+        });
+      } catch {
+        // skip folders without SKILL.md
+      }
+    }
+  } catch {
+    // dir may not exist
+  }
+  return found;
+}
+
+async function discoverAllSkills(state) {
+  const all = [];
+  all.push(...(await scanSkillsFromDir(USER_SKILLS_DIR, "user")));
+
+  try {
+    const plugins = await fs.readdir(USER_PLUGINS_DIR, { withFileTypes: true });
+    for (const p of plugins) {
+      if (!p.isDirectory()) continue;
+      const pSkills = await scanSkillsFromDir(
+        path.join(USER_PLUGINS_DIR, p.name, "skills"),
+        "plugin",
+        p.name
+      );
+      all.push(...pSkills);
+    }
+  } catch {
+    // ignore
+  }
+
+  all.push(...(await scanSkillsFromDir(BUILTIN_SKILLS_DIR, "builtin")));
+
+  const wrappers = state.skillWrappers || {};
+  return all.map((sk) => {
+    const auto = inferDefaultWrapper(sk);
+    const saved = wrappers[sk.id] || {};
+    return {
+      ...sk,
+      customized: Boolean(wrappers[sk.id]),
+      ui: {
+        ...auto,
+        ...saved,
+        fields: Array.isArray(saved.fields) && saved.fields.length ? saved.fields : auto.fields,
+      },
+    };
+  });
+}
+
+function toRawSkillUrl(urlStr) {
+  const u = urlStr.trim();
+  const ghBlob = u.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+  if (ghBlob) {
+    return `https://raw.githubusercontent.com/${ghBlob[1]}/${ghBlob[2]}/${ghBlob[3]}`;
+  }
+  return u;
 }
 
 // ---------------------------------------------------------------------------
@@ -682,6 +881,7 @@ async function buildSnapshot(extra = {}) {
     fetchLiveConversations(),
     listSchedules(),
   ]);
+  const skills = await discoverAllSkills(state);
   const runningCount = conversations.items.filter(
     (c) => c.runState === "RUN_STATE_RUNNING"
   ).length;
@@ -694,6 +894,7 @@ async function buildSnapshot(extra = {}) {
       dataDir: DATA_DIR,
       pluginRoot: PLUGIN_ROOT,
       serverEntry: path.join(PLUGIN_ROOT, "src", "server.mjs"),
+      userSkillsDir: USER_SKILLS_DIR,
       theme: state.theme || "obsidian-studio",
       liveApiConnected: conversations.connected,
       liveApiReason: conversations.reason,
@@ -711,10 +912,12 @@ async function buildSnapshot(extra = {}) {
       draftsCount: (state.drafts || []).length,
       enginesReady: (state.engines || []).filter((e) => e.enabled && (e.lastStatus === "ready" || e.kind === "antigravity")).length,
       workflowsCount: (state.workflows || []).length,
+      skillsCount: skills.length,
     },
     conversations: conversations.items.slice(0, 30),
     dispatchLog: state.dispatchLog.slice(0, 20),
     drafts: (state.drafts || []).slice(0, 30),
+    skills: skills.slice(0, 60),
     engines: (state.engines || []).map((e) => ({
       ...e,
       hasToken: Boolean(e.token),
@@ -782,9 +985,9 @@ registerAppTool(
       "打开多 Agent 可视化指挥中控台，查看实时 Agent 雷达、一键派发新 Agent、开发监工 Git/测试审查、任务流转看板及全领域热点情报流。",
     inputSchema: {
       tab: z
-        .enum(["radar", "workflow", "engines", "drafts", "supervisor", "kanban", "intel"])
+        .enum(["radar", "skills", "workflow", "engines", "drafts", "supervisor", "kanban", "intel"])
         .optional()
-        .describe("初始打开的视图标签: radar | workflow | engines | drafts | supervisor | kanban | intel"),
+        .describe("初始打开的视图标签: radar | skills | workflow | engines | drafts | supervisor | kanban | intel"),
     },
     _meta: {
       ui: { resourceUri: APP_URI },
@@ -1199,6 +1402,191 @@ async function executeAgainstEngine(engine, { title, prompt, model, role, tags }
     };
   }
 }
+
+registerAppTool(
+  server,
+  "app_install_skill",
+  {
+    description: "Install a third-party SKILL.md from GitHub/raw URL, local file path, or pasted Markdown into ~/.gemini/config/skills/<slug>/SKILL.md",
+    inputSchema: {
+      slug: z.string().min(2).max(60).optional(),
+      sourceType: z.enum(["url", "markdown", "local"]),
+      url: z.string().optional(),
+      markdown: z.string().optional(),
+      localPath: z.string().optional(),
+      displayName: z.string().optional(),
+      icon: z.string().optional(),
+      category: z.string().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    let rawContent = "";
+    if (args.sourceType === "url") {
+      if (!args.url?.trim()) throw new Error("请填写 SKILL.md 链接");
+      const rawUrl = toRawSkillUrl(args.url);
+      const res = await fetch(rawUrl, {
+        headers: { "User-Agent": "Antigravity-Agent-Command-Center/3.5" },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) throw new Error(`下载 Skill 失败: HTTP ${res.status}`);
+      rawContent = await res.text();
+    } else if (args.sourceType === "local") {
+      if (!args.localPath?.trim()) throw new Error("请填写本地 SKILL.md 路径");
+      let p = path.resolve(args.localPath.trim());
+      const st = await fs.stat(p);
+      if (st.isDirectory()) p = path.join(p, "SKILL.md");
+      rawContent = await fs.readFile(p, "utf-8");
+    } else {
+      rawContent = (args.markdown || "").trim();
+    }
+
+    if (!rawContent || rawContent.length < 16) {
+      throw new Error("SKILL.md 内容为空或格式无效");
+    }
+
+    const parsed = parseSkillMarkdown(rawContent, args.slug || "custom-skill");
+    const cleanSlug = (args.slug || parsed.name || "custom-skill")
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48);
+    if (!cleanSlug) throw new Error("无法生成有效的 Skill 英文目录名");
+
+    // Ensure valid frontmatter exists
+    let finalMd = rawContent;
+    if (!/^---\r?\n/.test(finalMd)) {
+      finalMd = `---\nname: ${cleanSlug}\ndescription: ${args.displayName || cleanSlug}\n---\n\n${finalMd}`;
+    }
+
+    const targetDir = path.join(USER_SKILLS_DIR, cleanSlug);
+    await fs.mkdir(targetDir, { recursive: true });
+    const targetFile = path.join(targetDir, "SKILL.md");
+    await fs.writeFile(targetFile, finalMd, "utf-8");
+
+    const skillId = `user:${cleanSlug}`;
+    if (args.displayName || args.icon || args.category) {
+      await mutateState((state) => {
+        if (!state.skillWrappers) state.skillWrappers = {};
+        state.skillWrappers[skillId] = {
+          ...(state.skillWrappers[skillId] || {}),
+          ...(args.displayName ? { displayName: args.displayName.trim() } : {}),
+          ...(args.icon ? { icon: args.icon.trim() } : {}),
+          ...(args.category ? { category: args.category.trim() } : {}),
+        };
+      });
+    }
+
+    const snapshot = await buildSnapshot({
+      installedSkill: { id: skillId, slug: cleanSlug, filePath: targetFile },
+    });
+    return { content: [{ type: "text", text: `installed_${cleanSlug}` }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_save_skill_wrapper",
+  {
+    description: "Customize the pixel UI wrapper (icon, displayName, category, defaultEngine, form fields) for any skill",
+    inputSchema: {
+      skillId: z.string().min(1),
+      displayName: z.string().min(1),
+      icon: z.string().optional(),
+      category: z.string().optional(),
+      defaultEngine: z.string().optional(),
+      fields: z
+        .array(
+          z.object({
+            key: z.string().min(1),
+            label: z.string().min(1),
+            type: z.enum(["text", "textarea", "select", "toggle"]),
+            placeholder: z.string().optional(),
+            options: z.array(z.string()).optional(),
+            defaultValue: z.string().optional(),
+          })
+        )
+        .optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    await mutateState((state) => {
+      if (!state.skillWrappers) state.skillWrappers = {};
+      state.skillWrappers[args.skillId] = {
+        displayName: args.displayName.trim(),
+        icon: (args.icon || "🧩").trim(),
+        category: (args.category || "自定义技能").trim(),
+        defaultEngine: args.defaultEngine || "antigravity",
+        fields: args.fields || [],
+      };
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "wrapper_saved" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_delete_user_skill",
+  {
+    description: "Delete a user-installed skill directory under ~/.gemini/config/skills/<slug>",
+    inputSchema: { slug: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ slug }) => {
+    const clean = slug.replace(/[^a-z0-9-_]/gi, "");
+    const targetDir = path.resolve(USER_SKILLS_DIR, clean);
+    const parentResolved = path.resolve(USER_SKILLS_DIR);
+    if (!targetDir.startsWith(parentResolved + path.sep)) {
+      throw new Error("非法目录路径");
+    }
+    await fs.rm(targetDir, { recursive: true, force: true });
+    await mutateState((state) => {
+      if (state.skillWrappers) delete state.skillWrappers[`user:${clean}`];
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "skill_deleted" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_add_skill_to_workflow",
+  {
+    description: "Append a wrapped skill as a new step node in a visual workflow",
+    inputSchema: {
+      workflowId: z.string().min(1),
+      skillName: z.string().min(1),
+      skillFilePath: z.string().min(1),
+      summary: z.string().optional(),
+      engineId: z.string().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    await mutateState((state) => {
+      const wf = (state.workflows || []).find((w) => w.id === args.workflowId);
+      if (!wf) return;
+      const nextNum = String((wf.steps?.length || 0) + 1).padStart(2, "0");
+      wf.steps.push({
+        id: uid("step"),
+        code: nextNum,
+        title: args.skillName.trim(),
+        role: "Skill 节点",
+        engineId: args.engineId || "antigravity",
+        summary: (args.summary || `按技能 ${args.skillName} 的规范自动执行处理。`).slice(0, 120),
+        outputLabel: `${args.skillName} 产出`,
+        prompt: `请先读取并严格遵循技能文件 ${args.skillFilePath} 的全部指令，完成本节点任务并输出结构化结果。`,
+        status: "idle",
+        lastOutput: "",
+        lastLatencyMs: null,
+      });
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "added_to_workflow" }], structuredContent: snapshot };
+  }
+);
 
 registerAppTool(
   server,

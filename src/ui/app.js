@@ -207,6 +207,74 @@ const ENGINE_ICONS = {
   webhook: { icon: "🔗", label: "Webhook", cls: "badge-muted" },
 };
 
+const SKILL_ICON_CHOICES = ["🧩", "🔥", "🛡️", "🎨", "✍️", "📡", "🧠", "💎", "🚀", "🕹️", "📊", "🔍"];
+
+const COMMUNITY_SKILL_PRESETS = [
+  {
+    slug: "xhs-viral-rewriter",
+    displayName: "小红书 / 公众号爆款改写官",
+    icon: "✍️",
+    category: "内容与流量",
+    markdown: `---
+name: xhs-viral-rewriter
+description: 把任意长文、新闻热点或产品卖点一键改写为高点击率的小红书图文笔记与公众号标题套装。
+---
+
+# 小红书 / 公众号爆款改写官
+
+## 1. 提炼核心情绪与钩子
+提取原始素材中最具反差感、利益点或稀缺性的 3 个核心观点。
+
+## 2. 生成 5 个爆款标题
+结合数字、痛点与场景给出 5 个可直接发布的高点击标题。
+
+## 3. 输出结构化正文与标签
+按「黄金开头 → 分点干货 → 互动结尾」输出正文，并附带 8 个高热精准 Hashtag。`,
+  },
+  {
+    slug: "competitor-teardown",
+    displayName: "竞品官网与商业模式拆解官",
+    icon: "🔍",
+    category: "竞品与商业",
+    markdown: `---
+name: competitor-teardown
+description: 输入竞品名称或官网链接，系统拆解其定位、定价策略、核心功能卖点与可切入的差异化机会。
+---
+
+# 竞品深度拆解分析
+
+## 1. 产品定位与目标客群
+梳理竞品的一句话价值主张与核心付费人群。
+
+## 2. 定价阶梯与变现分析
+分析 Free / Pro / Team 套餐边界与付费转化钩子。
+
+## 3. 差异化切入建议
+列出 3 个竞品薄弱点及我方可以反超的具体功能或视觉体验点。`,
+  },
+  {
+    slug: "github-repo-auditor",
+    displayName: "GitHub 开源项目深度体检官",
+    icon: "🛡️",
+    category: "开发与架构",
+    markdown: `---
+name: github-repo-auditor
+description: 快速审查本地或开源仓库的目录架构、安全隐患、性能瓶颈与二次开发切入点。
+---
+
+# 仓库架构与质量体检
+
+## 1. 架构全景图
+梳理项目核心入口、数据流与外部依赖。
+
+## 2. 风险与坏味道扫描
+检查硬编码密钥、未处理异常、性能热点与测试覆盖缺失。
+
+## 3. 优先级改造清单
+按 P0 / P1 / P2 输出最值得优先落地的优化建议。`,
+  },
+];
+
 const SCENES = window.__THEME_SCENES__ || {};
 
 const ui = {
@@ -217,12 +285,23 @@ const ui = {
   sfxEnabled: false,
   paletteOpen: false,
   paletteQuery: "",
-  activeTab: "radar", // radar | workflow | engines | drafts | supervisor | kanban | intel
+  activeTab: "radar", // radar | skills | workflow | engines | drafts | supervisor | kanban | intel
   selectedAgentId: "intel",
   selectedWorkflowId: "wf_cross_engine",
   selectedStepId: "s1",
   runningStepId: null,
   wfRunning: false,
+  // Skill Deck & UI Wrapper state
+  skillScopeFilter: "all",
+  skillSearch: "",
+  selectedSkillId: "",
+  showInstallSkill: false,
+  installMode: "url", // url | markdown | local | presets
+  editingWrapper: false,
+  wrapperDraft: null,
+  skillRunEngine: "antigravity",
+  skillRunModel: "pro",
+  skillFormValues: {},
   busy: false,
   autoRefresh: false,
   autoTimer: null,
@@ -540,6 +619,7 @@ function renderLeftRail(snap) {
 
   const navs = [
     { id: "radar", icon: "⊞", label: "AI Office", count: String(k.runningAgents || 0).padStart(2, "0") },
+    { id: "skills", icon: "🧩", label: "Skill 工坊", count: String(k.skillsCount || 0).padStart(2, "0") },
     { id: "workflow", icon: "◈", label: "像素工作流", count: String(k.workflowsCount || 3).padStart(2, "0") },
     { id: "engines", icon: "⚡", label: "引擎网关", count: String(k.enginesReady || 1).padStart(2, "0") },
     { id: "drafts", icon: "▤", label: "对话草稿", count: String(k.draftsCount || 0).padStart(2, "0") },
@@ -826,6 +906,354 @@ function renderOfficeView(snap) {
         }
       </div>
     </section>
+  `;
+}
+
+function getSelectedSkill(snap) {
+  const skills = snap.skills || [];
+  if (!skills.length) return null;
+  const found = skills.find((s) => s.id === ui.selectedSkillId);
+  if (found) return found;
+  ui.selectedSkillId = skills[0].id;
+  return skills[0];
+}
+
+function renderSkillsTab(snap) {
+  const allSkills = snap.skills || [];
+  const engines = snap.engines || [];
+  const workflows = snap.workflows || [];
+
+  const q = ui.skillSearch.trim().toLowerCase();
+  const filtered = allSkills.filter((sk) => {
+    if (ui.skillScopeFilter !== "all" && sk.scope !== ui.skillScopeFilter) return false;
+    if (!q) return true;
+    return `${sk.name} ${sk.ui?.displayName} ${sk.ui?.category} ${sk.description}`
+      .toLowerCase()
+      .includes(q);
+  });
+
+  const sel = getSelectedSkill(snap);
+  const scopeLabel = (sc) =>
+    sc === "user" ? "自装" : sc === "plugin" ? "插件" : "内置";
+
+  return `
+    <div class="stack">
+      <!-- Top Action Bar & Third-Party Skill Installer -->
+      <section class="panel stack">
+        <div class="panel-header" style="margin-bottom:0">
+          <div>
+            <div class="panel-title"><span class="square-dot"></span><span>Skill 商店 & 像素 UI 套壳工坊</span></div>
+            <div style="font-size:12px;color:var(--ink-dim);margin-top:2px">
+              一键安装别人的 <span class="mono">SKILL.md</span>（GitHub 链接 / 粘贴原文 / 本地导入），自动套上像素风图形表单，告别枯燥命令行！
+            </div>
+          </div>
+          <button class="btn btn-primary" data-action="toggle-install-skill">
+            ${ui.showInstallSkill ? "收起安装面板" : "+ 安装别人的 Skill"}
+          </button>
+        </div>
+
+        ${
+          ui.showInstallSkill
+            ? `<div class="item-card stack" style="gap:10px">
+                <div class="pill-group">
+                  <button class="pill ${ui.installMode === "url" ? "active" : ""}" data-install-mode="url">🔗 GitHub / Raw 链接安装</button>
+                  <button class="pill ${ui.installMode === "markdown" ? "active" : ""}" data-install-mode="markdown">📝 粘贴 SKILL.md 原文</button>
+                  <button class="pill ${ui.installMode === "local" ? "active" : ""}" data-install-mode="local">📂 导入本地路径</button>
+                  <button class="pill ${ui.installMode === "presets" ? "active" : ""}" data-install-mode="presets">✨ 精选模板一键体验</button>
+                </div>
+
+                ${
+                  ui.installMode === "presets"
+                    ? `<div class="form-grid">
+                        ${COMMUNITY_SKILL_PRESETS.map(
+                          (pr, idx) => `
+                          <div class="item-card stack" style="gap:6px;background:var(--surface)">
+                            <div class="row">
+                              <span class="skill-icon-box">${pr.icon}</span>
+                              <div>
+                                <div class="item-title" style="font-size:12.5px">${esc(pr.displayName)}</div>
+                                <span class="badge badge-info">${esc(pr.category)}</span>
+                              </div>
+                            </div>
+                            <button class="btn btn-xs btn-primary" data-install-preset="${idx}" ${ui.busy ? "disabled" : ""}>
+                              一键安装并套 UI
+                            </button>
+                          </div>`
+                        ).join("")}
+                      </div>`
+                    : `<form id="form-install-skill" class="stack" style="gap:8px">
+                        <div class="form-grid">
+                          <input id="inst-slug" class="input mono" placeholder="英文目录名（可选，自动识别）" />
+                          <input id="inst-display" class="input" placeholder="套壳中文标题（可选）" />
+                          <input id="inst-cat" class="input" placeholder="分类标签（如：内容营销）" />
+                        </div>
+                        ${
+                          ui.installMode === "url"
+                            ? `<input id="inst-url" class="input mono" type="url" placeholder="https://github.com/user/repo/blob/main/skills/xxx/SKILL.md" required />`
+                            : ui.installMode === "local"
+                            ? `<input id="inst-local" class="input mono" placeholder="本地 SKILL.md 文件或文件夹绝对路径" required />`
+                            : `<textarea id="inst-md" class="textarea mono" rows="5" placeholder="直接粘贴别人分享的 SKILL.md 完整内容…" required></textarea>`
+                        }
+                        <div class="row" style="justify-content:space-between">
+                          <span style="font-size:11px;color:var(--ink-muted)">将自动安装到 ${esc(snap.meta?.userSkillsDir || "~/.gemini/config/skills")} 并自动生成图形化交互表单</span>
+                          <button type="submit" class="btn btn-primary btn-xs" ${ui.busy ? "disabled" : ""}>立即安装并套壳 UI</button>
+                        </div>
+                      </form>`
+                }
+              </div>`
+            : ""
+        }
+      </section>
+
+      <!-- Main 2-Column Split: Left Skill Cards Grid | Right Wrapped Mini-App Runner & UI Builder -->
+      <div class="skill-layout">
+        <!-- Left: Discovered & Installed Skills -->
+        <section class="panel stack">
+          <div class="row" style="justify-content:space-between">
+            <div class="pill-group">
+              <button class="pill ${ui.skillScopeFilter === "all" ? "active" : ""}" data-skill-scope="all">全部 (${allSkills.length})</button>
+              <button class="pill ${ui.skillScopeFilter === "user" ? "active" : ""}" data-skill-scope="user">自装 (${allSkills.filter((s) => s.scope === "user").length})</button>
+              <button class="pill ${ui.skillScopeFilter === "plugin" ? "active" : ""}" data-skill-scope="plugin">插件 (${allSkills.filter((s) => s.scope === "plugin").length})</button>
+              <button class="pill ${ui.skillScopeFilter === "builtin" ? "active" : ""}" data-skill-scope="builtin">内置 (${allSkills.filter((s) => s.scope === "builtin").length})</button>
+            </div>
+          </div>
+
+          <input id="inp-skill-search" class="input" placeholder="搜索已装 Skill 名称、分类或能力…" value="${esc(ui.skillSearch)}" />
+
+          ${
+            filtered.length > 0
+              ? `<div class="skill-cards-grid">
+                  ${filtered
+                    .map((sk) => {
+                      const active = sel?.id === sk.id;
+                      return `
+                        <button class="skill-card ${active ? "active" : ""}" data-select-skill="${esc(sk.id)}">
+                          <div class="row" style="justify-content:space-between;width:100%">
+                            <span class="skill-icon-box">${esc(sk.ui?.icon || "🧩")}</span>
+                            <div class="row" style="gap:4px">
+                              ${sk.customized ? `<span class="badge badge-info">已套UI</span>` : ""}
+                              <span class="badge">${scopeLabel(sk.scope)}</span>
+                            </div>
+                          </div>
+                          <div class="item-title" style="font-size:12.5px">${esc(sk.ui?.displayName || sk.name)}</div>
+                          <div class="skill-desc-clamp">${esc(sk.description || sk.snippet || "点击查看并运行")}</div>
+                        </button>`;
+                    })
+                    .join("")}
+                </div>`
+              : `<div class="empty-state">没有匹配的 Skill，点击上方「+ 安装别人的 Skill」试试！</div>`
+          }
+        </section>
+
+        <!-- Right: Live Wrapped Skill Mini-App OR Custom UI Wrapper Editor -->
+        ${
+          sel
+            ? `<section class="panel stack">
+                <div class="item-head">
+                  <div class="row">
+                    <span class="skill-icon-box lg">${esc(sel.ui?.icon || "🧩")}</span>
+                    <div>
+                      <div class="item-title" style="font-size:15.5px">${esc(sel.ui?.displayName || sel.name)}</div>
+                      <div class="item-meta">
+                        <span class="badge badge-info">${esc(sel.ui?.category || "通用技能")}</span>
+                        <span class="badge">${scopeLabel(sel.scope)}${sel.pluginName ? ` · ${esc(sel.pluginName)}` : ""}</span>
+                        <span class="mono">${esc(sel.slug)}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="row">
+                    <button class="btn btn-xs ${ui.editingWrapper ? "btn-primary" : ""}" data-action="toggle-edit-wrapper">
+                      ${ui.editingWrapper ? "返回运行界面" : "🎨 自定义套壳 UI"}
+                    </button>
+                    ${
+                      sel.scope === "user"
+                        ? `<button class="btn btn-xs btn-danger" data-del-user-skill="${esc(sel.slug)}">卸载</button>`
+                        : ""
+                    }
+                  </div>
+                </div>
+
+                <div style="font-size:12.5px;color:var(--ink-dim);line-height:1.55">
+                  ${esc(sel.description || sel.snippet)}
+                </div>
+
+                ${
+                  sel.headings?.length
+                    ? `<div>
+                        <div style="font-size:11px;color:var(--ink-muted);margin-bottom:4px">自动提取的技能执行步骤</div>
+                        <div class="step-strip">
+                          ${sel.headings
+                            .map((h, i) => `<span class="step-chip">${String(i + 1).padStart(2, "0")} ${esc(h)}</span>`)
+                            .join("")}
+                        </div>
+                      </div>`
+                    : ""
+                }
+
+                ${
+                  ui.editingWrapper
+                    ? renderWrapperEditor(sel, engines)
+                    : renderWrappedSkillRunner(sel, engines, workflows)
+                }
+              </section>`
+            : `<div class="panel empty-state">请选择左侧任意 Skill</div>`
+        }
+      </div>
+    </div>
+  `;
+}
+
+function renderWrappedSkillRunner(sel, engines, workflows) {
+  const fields = sel.ui?.fields || [];
+  const formVals = ui.skillFormValues[sel.id] || {};
+  const runEng = ui.skillRunEngine || sel.ui?.defaultEngine || "antigravity";
+
+  return `
+    <form id="form-run-skill" class="stack" style="padding-top:8px;border-top:var(--border-w) solid var(--border)">
+      <div style="font-size:11.5px;font-weight:700;color:var(--accent)">✦ 图形化交互表单（已自动为 SKILL.md 套壳）</div>
+
+      ${fields
+        .map((f) => {
+          const val = formVals[f.key] !== undefined ? formVals[f.key] : f.defaultValue || "";
+          if (f.type === "select") {
+            const opts = Array.isArray(f.options) && f.options.length ? f.options : ["默认"];
+            return `
+              <div>
+                <label class="field-label">${esc(f.label)}</label>
+                <select class="select" data-skill-field="${esc(f.key)}">
+                  ${opts.map((o) => `<option value="${esc(o)}" ${val === o ? "selected" : ""}>${esc(o)}</option>`).join("")}
+                </select>
+              </div>`;
+          }
+          if (f.type === "toggle") {
+            const checked = val === "true" || val === true;
+            return `
+              <label class="row" style="cursor:pointer;font-size:12.5px">
+                <input type="checkbox" data-skill-field="${esc(f.key)}" ${checked ? "checked" : ""} />
+                <span>${esc(f.label)}</span>
+              </label>`;
+          }
+          if (f.type === "textarea") {
+            return `
+              <div>
+                <label class="field-label">${esc(f.label)}</label>
+                <textarea class="textarea" rows="3" data-skill-field="${esc(f.key)}" placeholder="${esc(f.placeholder || "")}">${esc(val)}</textarea>
+              </div>`;
+          }
+          return `
+            <div>
+              <label class="field-label">${esc(f.label)}</label>
+              <input class="input" data-skill-field="${esc(f.key)}" value="${esc(val)}" placeholder="${esc(f.placeholder || "")}" />
+            </div>`;
+        })
+        .join("")}
+
+      <div class="form-grid" style="padding-top:4px">
+        <div>
+          <label class="field-label">执行引擎</label>
+          <select id="skill-run-engine" class="select">
+            ${engines
+              .map((e) => {
+                const ei = ENGINE_ICONS[e.kind] || ENGINE_ICONS.antigravity;
+                return `<option value="${esc(e.id)}" ${runEng === e.id ? "selected" : ""}>${ei.icon} ${esc(e.name)}</option>`;
+              })
+              .join("")}
+          </select>
+        </div>
+        <div>
+          <label class="field-label">模型档位</label>
+          <select id="skill-run-model" class="select">
+            <option value="pro" ${ui.skillRunModel === "pro" ? "selected" : ""}>Pro · 深度执行</option>
+            <option value="flash" ${ui.skillRunModel === "flash" ? "selected" : ""}>Flash · 极速</option>
+            <option value="flash_lite" ${ui.skillRunModel === "flash_lite" ? "selected" : ""}>Lite · 轻量</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row" style="justify-content:space-between;padding-top:6px;border-top:1px dashed var(--border)">
+        <div class="row" style="gap:6px">
+          <select id="skill-target-wf" class="select" style="width:auto;padding:4px 7px;font-size:11.5px">
+            ${workflows.map((w) => `<option value="${esc(w.id)}">${esc(w.name.slice(0, 14))}…</option>`).join("")}
+          </select>
+          <button type="button" class="btn btn-xs" data-action="add-skill-wf">◈ 加入工作流</button>
+        </div>
+        <button type="submit" class="btn btn-primary" ${ui.busy ? "disabled" : ""}>
+          ▶ 运行「${esc(sel.ui?.displayName || sel.name)}」↗
+        </button>
+      </div>
+    </form>
+  `;
+}
+
+function renderWrapperEditor(sel, engines) {
+  const draft = ui.wrapperDraft || {
+    displayName: sel.ui?.displayName || sel.name,
+    icon: sel.ui?.icon || "🧩",
+    category: sel.ui?.category || "自定义技能",
+    defaultEngine: sel.ui?.defaultEngine || "antigravity",
+    fields: (sel.ui?.fields || []).map((f) => ({ ...f })),
+  };
+  ui.wrapperDraft = draft;
+
+  return `
+    <form id="form-save-wrapper" class="stack" style="padding-top:8px;border-top:var(--border-w) solid var(--border)">
+      <div style="font-size:12px;font-weight:700;color:var(--accent)">🎨 自由定制这个 Skill 的像素外壳与可视化表单</div>
+
+      <div>
+        <label class="field-label">选择像素卡片图标</label>
+        <div class="icon-picker">
+          ${SKILL_ICON_CHOICES.map(
+            (ic) => `<button type="button" class="icon-opt ${draft.icon === ic ? "active" : ""}" data-pick-icon="${ic}">${ic}</button>`
+          ).join("")}
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div>
+          <label class="field-label">展示名称</label>
+          <input id="wrap-name" class="input" value="${esc(draft.displayName)}" required />
+        </div>
+        <div>
+          <label class="field-label">分类徽章</label>
+          <input id="wrap-cat" class="input" value="${esc(draft.category)}" />
+        </div>
+        <div>
+          <label class="field-label">默认引擎</label>
+          <select id="wrap-engine" class="select">
+            ${engines.map((e) => `<option value="${esc(e.id)}" ${draft.defaultEngine === e.id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+
+      <div class="stack" style="gap:6px">
+        <div class="row" style="justify-content:space-between">
+          <label class="field-label" style="margin:0">表单输入控件（拖出你最顺手的参数栏）</label>
+          <button type="button" class="btn btn-xs" data-action="add-wrap-field">+ 增加字段</button>
+        </div>
+        ${draft.fields
+          .map(
+            (f, idx) => `
+          <div class="field-builder-row">
+            <input class="input" data-wf-idx="${idx}" data-wf-prop="label" value="${esc(f.label)}" placeholder="字段标签" />
+            <select class="select" data-wf-idx="${idx}" data-wf-prop="type">
+              <option value="text" ${f.type === "text" ? "selected" : ""}>单行文本</option>
+              <option value="textarea" ${f.type === "textarea" ? "selected" : ""}>多行输入</option>
+              <option value="select" ${f.type === "select" ? "selected" : ""}>下拉选择</option>
+              <option value="toggle" ${f.type === "toggle" ? "selected" : ""}>开关</option>
+            </select>
+            <input class="input" data-wf-idx="${idx}" data-wf-prop="extra"
+              value="${esc(f.type === "select" ? (f.options || []).join(",") : f.placeholder || "")}"
+              placeholder="${f.type === "select" ? "选项用逗号分隔" : "占位提示文字"}" />
+            <button type="button" class="btn btn-xs btn-danger" data-del-wrap-field="${idx}">✕</button>
+          </div>`
+          )
+          .join("")}
+      </div>
+
+      <div class="row" style="justify-content:flex-end">
+        <button type="submit" class="btn btn-primary btn-xs" ${ui.busy ? "disabled" : ""}>💾 保存套壳 UI</button>
+      </div>
+    </form>
   `;
 }
 
@@ -1605,6 +2033,7 @@ function getPaletteCommands() {
     { id: "act:refresh", label: "同步刷新中控台全部数据", hint: "SYNC", run: () => callTool("app_refresh_state").then(() => toast("已同步", "success")) },
     { id: "act:pure", label: ui.pureDiorama ? "显示像素办公室工位标签" : "切换像素办公室纯净视野", hint: "VIEW", run: () => { ui.pureDiorama = !ui.pureDiorama; render(); } },
     { id: "act:sfx", label: ui.sfxEnabled ? "关闭 8-bit 交互音效" : "开启 8-bit 交互音效", hint: "SFX", run: () => { ui.sfxEnabled = !ui.sfxEnabled; playSfx("theme"); toast(ui.sfxEnabled ? "8-bit 音效已开启" : "音效已静音", "info"); render(); } },
+    { id: "nav:skills", label: "前往 · Skill 商店 & 像素 UI 套壳工坊", hint: "SKILL", run: () => { ui.activeTab = "skills"; render(); } },
     { id: "nav:workflow", label: "前往 · 像素可视化工作流（MyClaw/Hermes/AGY）", hint: "FLOW", run: () => { ui.activeTab = "workflow"; render(); } },
     { id: "nav:engines", label: "前往 · 多引擎网关配置（MyClaw / Hermes / Webhook）", hint: "GATEWAY", run: () => { ui.activeTab = "engines"; render(); } },
     { id: "nav:supervisor", label: "前往 · 开发监工面板", hint: "TAB", run: () => { ui.activeTab = "supervisor"; render(); } },
@@ -1663,6 +2092,7 @@ function render() {
 
   let mainBody = "";
   if (isOffice) mainBody = renderOfficeView(ui.snapshot);
+  else if (ui.activeTab === "skills") mainBody = renderSkillsTab(ui.snapshot);
   else if (ui.activeTab === "workflow") mainBody = renderWorkflowTab(ui.snapshot);
   else if (ui.activeTab === "engines") mainBody = renderEnginesTab(ui.snapshot);
   else if (ui.activeTab === "drafts") mainBody = renderDraftsTab(ui.snapshot);
@@ -1801,6 +2231,268 @@ function bindEvents() {
 
   document.getElementById("inp-composer-prompt")?.addEventListener("input", (e) => {
     ui.composerPrompt = e.target.value;
+  });
+
+  // Skill Deck & UI Wrapper events
+  document.querySelector('[data-action="toggle-install-skill"]')?.addEventListener("click", () => {
+    ui.showInstallSkill = !ui.showInstallSkill;
+    playSfx("click");
+    render();
+  });
+
+  document.querySelectorAll("[data-install-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ui.installMode = btn.getAttribute("data-install-mode");
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-install-preset]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const pr = COMMUNITY_SKILL_PRESETS[Number(btn.getAttribute("data-install-preset"))];
+      if (!pr) return;
+      const res = await callTool("app_install_skill", {
+        sourceType: "markdown",
+        slug: pr.slug,
+        markdown: pr.markdown,
+        displayName: pr.displayName,
+        icon: pr.icon,
+        category: pr.category,
+      });
+      if (res?.installedSkill) {
+        ui.selectedSkillId = res.installedSkill.id;
+        ui.showInstallSkill = false;
+        ui.editingWrapper = false;
+        playSfx("theme");
+        toast(`已安装「${pr.displayName}」并自动套上像素表单 UI！`, "success");
+        render();
+      }
+    });
+  });
+
+  document.getElementById("form-install-skill")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = {
+      sourceType: ui.installMode,
+      slug: document.getElementById("inst-slug")?.value.trim() || undefined,
+      displayName: document.getElementById("inst-display")?.value.trim() || undefined,
+      category: document.getElementById("inst-cat")?.value.trim() || undefined,
+      url: document.getElementById("inst-url")?.value.trim() || undefined,
+      localPath: document.getElementById("inst-local")?.value.trim() || undefined,
+      markdown: document.getElementById("inst-md")?.value.trim() || undefined,
+    };
+    const res = await callTool("app_install_skill", payload);
+    if (res?.installedSkill) {
+      ui.selectedSkillId = res.installedSkill.id;
+      ui.showInstallSkill = false;
+      ui.editingWrapper = false;
+      playSfx("theme");
+      toast(`Skill「${res.installedSkill.slug}」安装成功，已自动生成像素 UI！`, "success");
+      render();
+    }
+  });
+
+  document.querySelectorAll("[data-skill-scope]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ui.skillScopeFilter = btn.getAttribute("data-skill-scope");
+      render();
+    });
+  });
+
+  document.getElementById("inp-skill-search")?.addEventListener("input", (e) => {
+    ui.skillSearch = e.target.value;
+    const pos = e.target.selectionStart;
+    render();
+    const nextInp = document.getElementById("inp-skill-search");
+    if (nextInp) {
+      nextInp.focus();
+      nextInp.setSelectionRange(pos, pos);
+    }
+  });
+
+  document.querySelectorAll("[data-select-skill]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ui.selectedSkillId = btn.getAttribute("data-select-skill");
+      ui.editingWrapper = false;
+      ui.wrapperDraft = null;
+      const sel = getSelectedSkill(ui.snapshot);
+      if (sel?.ui?.defaultEngine) ui.skillRunEngine = sel.ui.defaultEngine;
+      playSfx("click");
+      render();
+    });
+  });
+
+  document.querySelector('[data-action="toggle-edit-wrapper"]')?.addEventListener("click", () => {
+    ui.editingWrapper = !ui.editingWrapper;
+    ui.wrapperDraft = null;
+    playSfx("click");
+    render();
+  });
+
+  document.querySelectorAll("[data-del-user-skill]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const slug = btn.getAttribute("data-del-user-skill");
+      const ok = await callTool("app_delete_user_skill", { slug });
+      if (ok) {
+        ui.selectedSkillId = "";
+        toast(`已卸载用户 Skill: ${slug}`, "warn");
+        render();
+      }
+    });
+  });
+
+  // Live form inputs inside Wrapped Skill Runner
+  document.querySelectorAll("[data-skill-field]").forEach((el) => {
+    const key = el.getAttribute("data-skill-field");
+    const evt = el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input";
+    el.addEventListener(evt, () => {
+      const sel = getSelectedSkill(ui.snapshot);
+      if (!sel) return;
+      if (!ui.skillFormValues[sel.id]) ui.skillFormValues[sel.id] = {};
+      ui.skillFormValues[sel.id][key] = el.type === "checkbox" ? String(el.checked) : el.value;
+    });
+  });
+
+  document.getElementById("skill-run-engine")?.addEventListener("change", (e) => {
+    ui.skillRunEngine = e.target.value;
+  });
+
+  document.getElementById("skill-run-model")?.addEventListener("change", (e) => {
+    ui.skillRunModel = e.target.value;
+  });
+
+  document.getElementById("form-run-skill")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const sel = getSelectedSkill(ui.snapshot);
+    if (!sel) return;
+    const fields = sel.ui?.fields || [];
+    const vals = ui.skillFormValues[sel.id] || {};
+    const paramLines = fields
+      .map((f) => {
+        const v = vals[f.key] !== undefined ? vals[f.key] : f.defaultValue || "";
+        return v ? `- ${f.label}: ${v}` : "";
+      })
+      .filter(Boolean)
+      .join("\n");
+    const prompt = `请先读取并严格遵循技能文件 ${sel.filePath}（Skill: ${sel.name}）的全部规范与流程，按以下图形化表单参数执行任务：\n${paramLines || "- 按默认标准执行"}`;
+    dispatchAgent({
+      title: `${sel.ui?.icon || "🧩"} ${sel.ui?.displayName || sel.name}`,
+      role: "custom",
+      engineId: ui.skillRunEngine || sel.ui?.defaultEngine || "antigravity",
+      model: ui.skillRunModel,
+      prompt,
+      tags: ["skill", sel.slug],
+    });
+  });
+
+  document.querySelector('[data-action="add-skill-wf"]')?.addEventListener("click", async () => {
+    const sel = getSelectedSkill(ui.snapshot);
+    const wfId = document.getElementById("skill-target-wf")?.value;
+    if (!sel || !wfId) return;
+    const ok = await callTool("app_add_skill_to_workflow", {
+      workflowId: wfId,
+      skillName: sel.ui?.displayName || sel.name,
+      skillFilePath: sel.filePath,
+      summary: sel.description || sel.snippet,
+      engineId: ui.skillRunEngine || sel.ui?.defaultEngine || "antigravity",
+    });
+    if (ok) {
+      ui.selectedWorkflowId = wfId;
+      toast(`已将「${sel.ui?.displayName || sel.name}」加入像素工作流！`, "success");
+    }
+  });
+
+  // Custom UI Wrapper Editor events
+  document.querySelectorAll("[data-pick-icon]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!ui.wrapperDraft) return;
+      ui.wrapperDraft.icon = btn.getAttribute("data-pick-icon");
+      render();
+    });
+  });
+
+  document.getElementById("wrap-name")?.addEventListener("input", (e) => {
+    if (ui.wrapperDraft) ui.wrapperDraft.displayName = e.target.value;
+  });
+  document.getElementById("wrap-cat")?.addEventListener("input", (e) => {
+    if (ui.wrapperDraft) ui.wrapperDraft.category = e.target.value;
+  });
+  document.getElementById("wrap-engine")?.addEventListener("change", (e) => {
+    if (ui.wrapperDraft) ui.wrapperDraft.defaultEngine = e.target.value;
+  });
+
+  document.querySelector('[data-action="add-wrap-field"]')?.addEventListener("click", () => {
+    if (!ui.wrapperDraft) return;
+    ui.wrapperDraft.fields.push({
+      key: `field_${ui.wrapperDraft.fields.length + 1}`,
+      label: "新参数项",
+      type: "text",
+      placeholder: "输入内容…",
+      options: [],
+      defaultValue: "",
+    });
+    render();
+  });
+
+  document.querySelectorAll("[data-del-wrap-field]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!ui.wrapperDraft) return;
+      const idx = Number(btn.getAttribute("data-del-wrap-field"));
+      ui.wrapperDraft.fields.splice(idx, 1);
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-wf-idx]").forEach((el) => {
+    const idx = Number(el.getAttribute("data-wf-idx"));
+    const prop = el.getAttribute("data-wf-prop");
+    const evt = el.tagName === "SELECT" ? "change" : "input";
+    el.addEventListener(evt, () => {
+      const f = ui.wrapperDraft?.fields?.[idx];
+      if (!f) return;
+      if (prop === "label") f.label = el.value;
+      else if (prop === "type") {
+        f.type = el.value;
+        render();
+      } else if (prop === "extra") {
+        if (f.type === "select") {
+          f.options = el.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+        } else {
+          f.placeholder = el.value;
+        }
+      }
+    });
+  });
+
+  document.getElementById("form-save-wrapper")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const sel = getSelectedSkill(ui.snapshot);
+    if (!sel || !ui.wrapperDraft) return;
+    const cleanFields = (ui.wrapperDraft.fields || [])
+      .filter((f) => f.label && f.label.trim())
+      .map((f, i) => ({
+        key: f.key || `f_${i + 1}`,
+        label: f.label.trim(),
+        type: f.type || "text",
+        placeholder: f.placeholder || "",
+        options: f.type === "select" ? (f.options?.length ? f.options : ["默认"]) : undefined,
+        defaultValue: f.defaultValue || "",
+      }));
+    const ok = await callTool("app_save_skill_wrapper", {
+      skillId: sel.id,
+      displayName: ui.wrapperDraft.displayName.trim() || sel.name,
+      icon: ui.wrapperDraft.icon || "🧩",
+      category: ui.wrapperDraft.category.trim() || "自定义技能",
+      defaultEngine: ui.wrapperDraft.defaultEngine || "antigravity",
+      fields: cleanFields,
+    });
+    if (ok) {
+      ui.editingWrapper = false;
+      ui.wrapperDraft = null;
+      playSfx("theme");
+      toast("Skill 像素套壳 UI 已保存！", "success");
+      render();
+    }
   });
 
   // Workflow Canvas events
@@ -2293,7 +2985,7 @@ window.addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------------------
 app.ontoolinput = (params) => {
   const tab = params?.arguments?.tab;
-  if (tab && ["radar", "workflow", "engines", "drafts", "supervisor", "kanban", "intel"].includes(tab)) {
+  if (tab && ["radar", "skills", "workflow", "engines", "drafts", "supervisor", "kanban", "intel"].includes(tab)) {
     ui.activeTab = tab;
   }
 };
