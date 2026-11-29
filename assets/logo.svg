@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="128" height="128" shape-rendering="crispEdges">
+  <rect x="1" y="1" width="14" height="14" fill="#12131f"/>
+  <rect x="2" y="0" width="12" height="1" fill="#38e8ff"/>
+  <rect x="2" y="15" width="12" height="1" fill="#38e8ff"/>
+  <rect x="0" y="2" width="1" height="12" fill="#38e8ff"/>
+  <rect x="15" y="2" width="1" height="12" fill="#38e8ff"/>
+  <rect x="1" y="1" width="1" height="1" fill="#38e8ff"/>
+  <rect x="14" y="1" width="1" height="1" fill="#38e8ff"/>
+  <rect x="1" y="14" width="1" height="1" fill="#38e8ff"/>
+  <rect x="14" y="14" width="1" height="1" fill="#38e8ff"/>
+  <!-- Pixel Radar Rings -->
+  <rect x="5" y="3" width="6" height="1" fill="#2b3860"/>
+  <rect x="5" y="12" width="6" height="1" fill="#2b3860"/>
+  <rect x="3" y="5" width="1" height="6" fill="#2b3860"/>
+  <rect x="12" y="5" width="1" height="6" fill="#2b3860"/>
+  <!-- Radar Sweep -->
+  <rect x="7" y="7" width="2" height="2" fill="#38e8ff"/>
+  <rect x="9" y="6" width="1" height="1" fill="#38e8ff"/>
+  <rect x="10" y="5" width="1" height="1" fill="#38e8ff"/>
+  <!-- Agent Blips -->
+  <rect x="11" y="4" width="2" height="2" fill="#3df58b"/>
+  <rect x="4" y="10" width="2" height="2" fill="#ffd147"/>
+  <rect x="10" y="10" width="2" height="2" fill="#ff4d6d"/>
+</svg>

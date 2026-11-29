@@ -1,0 +1,1166 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  registerAppResource,
+  registerAppTool,
+  RESOURCE_MIME_TYPE,
+} from "@modelcontextprotocol/ext-apps/server";
+import { z } from "zod";
+import fs from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import crypto from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
+
+const execFileAsync = promisify(execFile);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PLUGIN_ROOT = path.resolve(__dirname, "..");
+
+const APP_URI = "ui://command-center/app.html";
+const HTML_PATH = process.env.COMMAND_CENTER_HTML || path.join(PLUGIN_ROOT, "dist", "app.html");
+
+function parseDataDir() {
+  for (const arg of process.argv.slice(2)) {
+    if (arg.startsWith("--data-dir=")) return arg.slice("--data-dir=".length);
+    if (arg.startsWith("--data_dir=")) return arg.slice("--data_dir=".length);
+  }
+  return path.join(PLUGIN_ROOT, "data");
+}
+
+const DATA_DIR = parseDataDir();
+const STATE_FILE = path.join(DATA_DIR, "state.json");
+const SIDECARS_DIR = path.join(os.homedir(), ".gemini", "config", "sidecars");
+
+function uid(prefix = "id") {
+  return `${prefix}_${crypto.randomBytes(4).toString("hex")}`;
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function defaultState() {
+  const ts = nowIso();
+  return {
+    version: 1,
+    repos: [],
+    tasks: [
+      {
+        id: uid("task"),
+        title: "搭建多渠道热点定时采集流",
+        description: "配置 AI 开源、社媒热搜、财经快讯与竞品 RSS 的自动抓取与去重规则，每小时推送高热条目到中控台。",
+        assignee: "热点收集 Agent",
+        role: "collector",
+        priority: "P1",
+        status: "todo",
+        repoPath: "",
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        id: uid("task"),
+        title: "配置核心仓库开发监工检查清单",
+        description: "添加你的业务项目 Git 路径，由监工 Agent 定时巡检 diff、运行单测并记录审查结论。",
+        assignee: "开发监工 Agent",
+        role: "supervisor",
+        priority: "P0",
+        status: "review",
+        repoPath: "",
+        createdAt: ts,
+        updatedAt: ts,
+      },
+    ],
+    reviews: [],
+    intel: [],
+    sources: [
+      {
+        id: "src_hn_top",
+        name: "Hacker News 热门科技",
+        category: "ai_tech",
+        type: "hn_top",
+        url: "https://news.ycombinator.com/",
+        enabled: true,
+        lastFetchedAt: null,
+      },
+      {
+        id: "src_gh_ai",
+        name: "GitHub AI / Agent 热门开源",
+        category: "ai_tech",
+        type: "github_ai",
+        url: "https://github.com/trending",
+        enabled: true,
+        lastFetchedAt: null,
+      },
+      {
+        id: "src_rss_finance",
+        name: "CNBC 全球财经快讯 (RSS)",
+        category: "finance",
+        type: "rss",
+        url: "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+        enabled: true,
+        lastFetchedAt: null,
+      },
+      {
+        id: "src_rss_social",
+        name: "36Kr 创投 / 互联网热点 (RSS)",
+        category: "social_trend",
+        type: "rss",
+        url: "https://36kr.com/feed",
+        enabled: true,
+        lastFetchedAt: null,
+      },
+      {
+        id: "src_rss_competitor",
+        name: "OpenAI / 行业竞品动态 (RSS)",
+        category: "competitor",
+        type: "rss",
+        url: "https://openai.com/news/rss.xml",
+        enabled: true,
+        lastFetchedAt: null,
+      },
+    ],
+    dispatchLog: [],
+  };
+}
+
+let writeQueue = Promise.resolve();
+
+async function loadState() {
+  try {
+    const raw = await fs.readFile(STATE_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    return { ...defaultState(), ...parsed };
+  } catch {
+    const initial = defaultState();
+    await saveState(initial);
+    return initial;
+  }
+}
+
+async function saveState(state) {
+  writeQueue = writeQueue.then(async () => {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const tmp = `${STATE_FILE}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(state, null, 2), "utf-8");
+    await fs.rename(tmp, STATE_FILE);
+  });
+  return writeQueue;
+}
+
+async function mutateState(fn) {
+  const state = await loadState();
+  const result = await fn(state);
+  await saveState(state);
+  return { state, result };
+}
+
+// ---------------------------------------------------------------------------
+// Antigravity ConversationService live bridge
+// ---------------------------------------------------------------------------
+function getLsConfig() {
+  const address = process.env.ANTIGRAVITY_LS_ADDRESS || "";
+  const csrf = process.env.ANTIGRAVITY_CSRF_TOKEN || "";
+  return { address, csrf, connected: Boolean(address && csrf) };
+}
+
+async function callConversationService(method, body) {
+  const { address, csrf, connected } = getLsConfig();
+  if (!connected) {
+    return { ok: false, reason: "no_env", data: null };
+  }
+  try {
+    const res = await fetch(
+      `http://${address}/product.v1.ConversationService/${method}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Connect-Protocol-Version": "1",
+          "x-antigravity-csrf-token": csrf,
+        },
+        body: JSON.stringify(body || {}),
+        signal: AbortSignal.timeout(4500),
+      }
+    );
+    if (!res.ok) {
+      return { ok: false, reason: `http_${res.status}`, data: null };
+    }
+    const data = await res.json();
+    return { ok: true, reason: null, data };
+  } catch (err) {
+    return { ok: false, reason: err?.message || "fetch_failed", data: null };
+  }
+}
+
+async function fetchLiveConversations() {
+  const res = await callConversationService("ListConversations", {
+    pageSize: 30,
+    includeArchived: false,
+  });
+  if (!res.ok || !res.data) {
+    return { connected: false, reason: res.reason, items: [] };
+  }
+  const items = (res.data.conversations || []).map((c) => ({
+    id: c.id,
+    title: c.annotations?.title || c.state?.summary || "未命名对话",
+    runState: c.state?.runState || "RUN_STATE_IDLE",
+    updateTime: c.state?.updateTime || c.metadata?.createTime || "",
+    tags: c.annotations?.tags?.length ? c.annotations.tags : c.metadata?.tags || [],
+    pinned: Boolean(c.annotations?.pinned),
+    starred: Boolean(c.annotations?.starred),
+  }));
+  return { connected: true, reason: null, items };
+}
+
+// ---------------------------------------------------------------------------
+// Scheduled Sidecars Reader (read-only) & Creator (writes sidecar.json only)
+// ---------------------------------------------------------------------------
+async function listSchedules() {
+  const schedules = [];
+  try {
+    const entries = await fs.readdir(SIDECARS_DIR, { withFileTypes: true });
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const filePath = path.join(SIDECARS_DIR, ent.name, "sidecar.json");
+      try {
+        const raw = await fs.readFile(filePath, "utf-8");
+        const cfg = JSON.parse(raw);
+        if (cfg.builtin === "schedule") {
+          const args = Array.isArray(cfg.args) ? cfg.args : [];
+          const dashIdx = args.indexOf("--");
+          const prompt = dashIdx >= 0 ? args.slice(dashIdx + 1).join(" ") : "";
+          schedules.push({
+            id: ent.name,
+            displayName: cfg.display_name || ent.name,
+            description: cfg.description || "",
+            cron: args[0] || "",
+            prompt,
+            filePath,
+          });
+        }
+      } catch {
+        // Skip invalid sidecar.json
+      }
+    }
+  } catch {
+    // Sidecars dir may not exist yet
+  }
+  return schedules;
+}
+
+// ---------------------------------------------------------------------------
+// Git Repository Scanner (safe execFile, read-only)
+// ---------------------------------------------------------------------------
+async function runGit(repoPath, args) {
+  const { stdout } = await execFileAsync("git", args, {
+    cwd: repoPath,
+    timeout: 8000,
+    windowsHide: true,
+    maxBuffer: 512 * 1024,
+  });
+  return stdout.trim();
+}
+
+async function scanGitRepo(repoPath) {
+  const resolved = path.resolve(repoPath);
+  const stat = await fs.stat(resolved);
+  if (!stat.isDirectory()) {
+    throw new Error(`路径不是文件夹: ${resolved}`);
+  }
+  let isGit = false;
+  try {
+    const inside = await runGit(resolved, ["rev-parse", "--is-inside-work-tree"]);
+    isGit = inside === "true";
+  } catch {
+    isGit = false;
+  }
+  if (!isGit) {
+    return {
+      isGit: false,
+      branch: "-",
+      dirtyCount: 0,
+      changedFiles: [],
+      diffStat: "",
+      recentCommits: [],
+      scannedAt: nowIso(),
+    };
+  }
+  const [branch, statusRaw, diffStat, logRaw] = await Promise.all([
+    runGit(resolved, ["branch", "--show-current"]).catch(() => "detached"),
+    runGit(resolved, ["status", "--short"]).catch(() => ""),
+    runGit(resolved, ["diff", "--stat"]).catch(() => ""),
+    runGit(resolved, ["log", "-n", "6", "--pretty=format:%h|%s|%cr|%an"]).catch(() => ""),
+  ]);
+  const changedFiles = statusRaw
+    ? statusRaw
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .slice(0, 25)
+        .map((line) => ({
+          code: line.slice(0, 2).trim() || "M",
+          file: line.slice(3).trim(),
+        }))
+    : [];
+  const recentCommits = logRaw
+    ? logRaw
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((line) => {
+          const [hash, subject, relTime, author] = line.split("|");
+          return { hash, subject, relTime, author };
+        })
+    : [];
+  return {
+    isGit: true,
+    branch: branch || "HEAD",
+    dirtyCount: changedFiles.length,
+    changedFiles,
+    diffStat: diffStat.slice(0, 1200),
+    recentCommits,
+    scannedAt: nowIso(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Real-time Intel Fetchers (HN, GitHub AI, RSS/Atom)
+// ---------------------------------------------------------------------------
+function stripTags(html = "") {
+  return html
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseRssItems(xml, limit = 5) {
+  const items = [];
+  const itemMatches = xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) || [];
+  for (const block of itemMatches.slice(0, limit)) {
+    const titleMatch = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const linkMatch =
+      block.match(/<link[^>]*href=["']([^"']+)["'][^>]*\/?>/i) ||
+      block.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
+    const descMatch =
+      block.match(/<description[^>]*>([\s\S]*?)<\/description>/i) ||
+      block.match(/<summary[^>]*>([\s\S]*?)<\/summary>/i);
+    const title = stripTags(titleMatch?.[1] || "");
+    const url = stripTags(linkMatch?.[1] || "");
+    const summary = stripTags(descMatch?.[1] || "").slice(0, 180);
+    if (title) {
+      items.push({ title, url, summary });
+    }
+  }
+  return items;
+}
+
+async function fetchSourceItems(source) {
+  const results = [];
+  if (source.type === "hn_top") {
+    const idsRes = await fetch(
+      "https://hacker-news.firebaseio.com/v0/topstories.json",
+      { signal: AbortSignal.timeout(7000) }
+    );
+    if (!idsRes.ok) throw new Error(`HN HTTP ${idsRes.status}`);
+    const ids = (await idsRes.json()).slice(0, 5);
+    const stories = await Promise.all(
+      ids.map((id) =>
+        fetch(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, {
+          signal: AbortSignal.timeout(6000),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
+      )
+    );
+    for (const s of stories) {
+      if (!s?.title) continue;
+      results.push({
+        title: s.title,
+        category: source.category,
+        urgency: (s.score || 0) >= 200 ? "hot" : "watch",
+        source: source.name,
+        url: s.url || `https://news.ycombinator.com/item?id=${s.id}`,
+        summary: `HN 热度 ${s.score || 0} 分 · ${s.descendants || 0} 条讨论，适合追踪前沿开发者与 AI 动向。`,
+      });
+    }
+  } else if (source.type === "github_ai") {
+    const sinceDate = new Date(Date.now() - 14 * 86400 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    const url = `https://api.github.com/search/repositories?q=(ai+OR+agent+OR+llm)+pushed:>=${sinceDate}&sort=stars&order=desc&per_page=5`;
+    const res = await fetch(url, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "Antigravity-Agent-Command-Center",
+      },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
+    const data = await res.json();
+    for (const repo of data.items || []) {
+      results.push({
+        title: `${repo.full_name} (★${repo.stargazers_count})`,
+        category: source.category,
+        urgency: (repo.stargazers_count || 0) >= 5000 ? "hot" : "watch",
+        source: source.name,
+        url: repo.html_url,
+        summary: (repo.description || "近期活跃的 AI / Agent 开源项目").slice(0, 160),
+      });
+    }
+  } else if (source.type === "rss" && source.url) {
+    const res = await fetch(source.url, {
+      headers: { "User-Agent": "Antigravity-Agent-Command-Center/1.0" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error(`RSS HTTP ${res.status}`);
+    const xml = await res.text();
+    const parsed = parseRssItems(xml, 5);
+    for (const item of parsed) {
+      results.push({
+        title: item.title,
+        category: source.category,
+        urgency: "watch",
+        source: source.name,
+        url: item.url,
+        summary: item.summary || `来自 ${source.name} 的最新追踪条目。`,
+      });
+    }
+  }
+  return results;
+}
+
+// ---------------------------------------------------------------------------
+// Build full console snapshot (capped well below 1 MiB)
+// ---------------------------------------------------------------------------
+async function buildSnapshot(extra = {}) {
+  const [state, conversations, schedules] = await Promise.all([
+    loadState(),
+    fetchLiveConversations(),
+    listSchedules(),
+  ]);
+  const runningCount = conversations.items.filter(
+    (c) => c.runState === "RUN_STATE_RUNNING"
+  ).length;
+  const rejectCount = state.reviews.filter((r) => r.status === "reject").length;
+  const hotIntelCount = state.intel.filter((i) => i.urgency === "hot").length;
+
+  return {
+    meta: {
+      updatedAt: nowIso(),
+      dataDir: DATA_DIR,
+      liveApiConnected: conversations.connected,
+      liveApiReason: conversations.reason,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai",
+    },
+    kpis: {
+      runningAgents: runningCount,
+      totalConversations: conversations.items.length,
+      activeTasks: state.tasks.filter((t) => t.status !== "done").length,
+      reviewTasks: state.tasks.filter((t) => t.status === "review").length,
+      rejectAlerts: rejectCount,
+      totalIntel: state.intel.length,
+      hotIntel: hotIntelCount,
+      schedulesCount: schedules.length,
+    },
+    conversations: conversations.items.slice(0, 30),
+    dispatchLog: state.dispatchLog.slice(0, 20),
+    repos: state.repos.slice(0, 15),
+    tasks: state.tasks.slice(0, 60),
+    reviews: state.reviews.slice(0, 40),
+    intel: state.intel.slice(0, 60),
+    sources: state.sources.slice(0, 30),
+    schedules,
+    ...extra,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// MCP Server Setup
+// ---------------------------------------------------------------------------
+const server = new McpServer({
+  name: "agent-command-center",
+  version: "1.0.0",
+});
+
+// UI Resource
+registerAppResource(
+  server,
+  "Agent Command Center Console",
+  APP_URI,
+  {
+    description: "多 Agent 可视化指挥中控台 UI",
+    _meta: {
+      ui: {
+        prefersBorder: false,
+      },
+    },
+  },
+  async () => {
+    let html;
+    try {
+      html = await fs.readFile(HTML_PATH, "utf-8");
+    } catch (err) {
+      html = `<!doctype html><html><body><p>UI bundle missing at ${HTML_PATH}: ${err.message}</p></body></html>`;
+    }
+    return {
+      contents: [
+        {
+          uri: APP_URI,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: html,
+          _meta: { ui: { prefersBorder: false } },
+        },
+      ],
+    };
+  }
+);
+
+// Primary UI Entrypoint Tool (aux_pane + global sidebar full-page + inline)
+registerAppTool(
+  server,
+  "open_command_center",
+  {
+    title: "Agent 中控台",
+    description:
+      "打开多 Agent 可视化指挥中控台，查看实时 Agent 雷达、一键派发新 Agent、开发监工 Git/测试审查、任务流转看板及全领域热点情报流。",
+    inputSchema: {
+      tab: z
+        .enum(["radar", "supervisor", "kanban", "intel"])
+        .optional()
+        .describe("初始打开的视图标签: radar | supervisor | kanban | intel"),
+    },
+    _meta: {
+      ui: { resourceUri: APP_URI },
+      "com.google.antigravity/ui": {
+        entrypoints: [
+          { type: "aux_pane", title: "Agent 中控台" },
+          { type: "global", title: "Agent 中控台" },
+        ],
+      },
+    },
+  },
+  async (args) => {
+    const snapshot = await buildSnapshot({ initialTab: args?.tab || "radar" });
+    return {
+      content: [
+        {
+          type: "text",
+          text: `已打开 Agent 中控台：运行中对话 ${snapshot.kpis.runningAgents} 个，活跃任务 ${snapshot.kpis.activeTasks} 条，情报 ${snapshot.kpis.totalIntel} 条，定时任务 ${snapshot.kpis.schedulesCount} 个。`,
+        },
+      ],
+      structuredContent: snapshot,
+    };
+  }
+);
+
+// Model + App Tool: Get Console State
+server.registerTool(
+  "get_console_state",
+  {
+    title: "获取中控台实时状态",
+    description: "读取当前多 Agent 中控台的任务看板、监工审查记录、热点情报流与活跃对话状态。",
+    inputSchema: {},
+  },
+  async () => {
+    const snapshot = await buildSnapshot();
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              kpis: snapshot.kpis,
+              tasksCount: snapshot.tasks.length,
+              latestIntel: snapshot.intel.slice(0, 5).map((i) => `[${i.category}] ${i.title}`),
+              latestReviews: snapshot.reviews.slice(0, 5).map((r) => `[${r.status}] ${r.agentName}: ${r.summary}`),
+            },
+            null,
+            2
+          ),
+        },
+      ],
+      structuredContent: snapshot,
+    };
+  }
+);
+
+// Model + App Tool: Publish Intel Item (called by Hot-Intel Collector Agents & UI)
+server.registerTool(
+  "publish_intel_item",
+  {
+    title: "发布热点情报到中控台",
+    description: "将收集到的即时热点、科技开源、社媒热搜、财经异动或竞品动态写入中控台情报流。",
+    inputSchema: {
+      title: z.string().min(1).describe("情报标题"),
+      category: z
+        .enum(["ai_tech", "social_trend", "finance", "competitor"])
+        .describe("分类: ai_tech | social_trend | finance | competitor"),
+      urgency: z
+        .enum(["hot", "watch", "normal"])
+        .optional()
+        .describe("热度等级: hot(高热/异动) | watch(关注) | normal(常规)"),
+      source: z.string().optional().describe("来源名称"),
+      url: z.string().optional().describe("原文链接"),
+      summary: z.string().optional().describe("核心摘要与业务影响"),
+    },
+  },
+  async (args) => {
+    const { result } = await mutateState((state) => {
+      const item = {
+        id: uid("intel"),
+        title: args.title.trim(),
+        category: args.category,
+        urgency: args.urgency || "watch",
+        source: (args.source || "热点收集 Agent").trim(),
+        url: (args.url || "").trim(),
+        summary: (args.summary || "").trim(),
+        createdAt: nowIso(),
+      };
+      state.intel.unshift(item);
+      state.intel = state.intel.slice(0, 120);
+      return item;
+    });
+    const snapshot = await buildSnapshot();
+    return {
+      content: [{ type: "text", text: `已发布情报「${result.title}」(${result.category})` }],
+      structuredContent: snapshot,
+    };
+  }
+);
+
+// Model + App Tool: Record Supervisor Review (called by Dev Supervisor Agents & UI)
+server.registerTool(
+  "record_supervisor_review",
+  {
+    title: "记录开发监工审查结论",
+    description: "将代码审查、单测结果和是否打回修改的结论写入开发监工面板。",
+    inputSchema: {
+      repoPath: z.string().optional().describe("项目仓库路径"),
+      branch: z.string().optional().describe("检查分支名"),
+      agentName: z.string().min(1).describe("被检查的开发 Agent 或模块名"),
+      status: z.enum(["pass", "reject", "warn"]).describe("审查结论: pass | reject | warn"),
+      testSummary: z.string().optional().describe("测试结果摘要，如 24/24 passed"),
+      summary: z.string().min(1).describe("审查核心结论"),
+      issues: z.array(z.string()).optional().describe("发现的问题清单"),
+    },
+  },
+  async (args) => {
+    const { result } = await mutateState((state) => {
+      const review = {
+        id: uid("rev"),
+        repoPath: (args.repoPath || "").trim(),
+        branch: (args.branch || "").trim(),
+        agentName: args.agentName.trim(),
+        status: args.status,
+        testSummary: (args.testSummary || "未提供").trim(),
+        summary: args.summary.trim(),
+        issues: Array.isArray(args.issues) ? args.issues.filter(Boolean) : [],
+        createdAt: nowIso(),
+      };
+      state.reviews.unshift(review);
+      state.reviews = state.reviews.slice(0, 80);
+      return review;
+    });
+    const snapshot = await buildSnapshot();
+    return {
+      content: [
+        {
+          type: "text",
+          text: `已记录监工审查 [${result.status.toUpperCase()}] ${result.agentName}: ${result.summary}`,
+        },
+      ],
+      structuredContent: snapshot,
+    };
+  }
+);
+
+// Model + App Tool: Create / Update Kanban Task
+server.registerTool(
+  "upsert_task",
+  {
+    title: "新增或更新任务看板卡片",
+    description: "在任务流转看板中创建任务，或更新任务状态（todo -> in_progress -> review -> done）。",
+    inputSchema: {
+      id: z.string().optional().describe("已有任务 ID；省略则新建"),
+      title: z.string().optional().describe("任务标题（新建时必填）"),
+      description: z.string().optional().describe("任务说明与验收标准"),
+      assignee: z.string().optional().describe("指派给哪个 Agent"),
+      role: z.enum(["dev", "supervisor", "collector", "general"]).optional(),
+      priority: z.enum(["P0", "P1", "P2"]).optional(),
+      status: z.enum(["todo", "in_progress", "review", "done"]).optional(),
+      repoPath: z.string().optional(),
+    },
+  },
+  async (args) => {
+    const { result } = await mutateState((state) => {
+      const ts = nowIso();
+      if (args.id) {
+        const existing = state.tasks.find((t) => t.id === args.id);
+        if (existing) {
+          if (args.title !== undefined) existing.title = args.title.trim();
+          if (args.description !== undefined) existing.description = args.description.trim();
+          if (args.assignee !== undefined) existing.assignee = args.assignee.trim();
+          if (args.role !== undefined) existing.role = args.role;
+          if (args.priority !== undefined) existing.priority = args.priority;
+          if (args.status !== undefined) existing.status = args.status;
+          if (args.repoPath !== undefined) existing.repoPath = args.repoPath.trim();
+          existing.updatedAt = ts;
+          return existing;
+        }
+      }
+      const created = {
+        id: uid("task"),
+        title: (args.title || "未命名任务").trim(),
+        description: (args.description || "").trim(),
+        assignee: (args.assignee || "开发 Agent").trim(),
+        role: args.role || "dev",
+        priority: args.priority || "P1",
+        status: args.status || "todo",
+        repoPath: (args.repoPath || "").trim(),
+        createdAt: ts,
+        updatedAt: ts,
+      };
+      state.tasks.unshift(created);
+      return created;
+    });
+    const snapshot = await buildSnapshot();
+    return {
+      content: [{ type: "text", text: `任务「${result.title}」已保存 (${result.status})` }],
+      structuredContent: snapshot,
+    };
+  }
+);
+
+// ---------------------------------------------------------------------------
+// App-only Tools (hidden from model, invoked by the Console UI)
+// ---------------------------------------------------------------------------
+const APP_ONLY = { ui: { visibility: ["app"] } };
+
+registerAppTool(
+  server,
+  "app_refresh_state",
+  {
+    description: "Refresh full console snapshot",
+    inputSchema: {},
+    _meta: APP_ONLY,
+  },
+  async () => {
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "ok" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_dispatch_agent",
+  {
+    description: "Dispatch a new background agent conversation via ConversationService or host fallback",
+    inputSchema: {
+      title: z.string().min(1),
+      role: z.enum(["collector", "supervisor", "dev", "custom"]),
+      model: z.enum(["flash", "pro", "flash_lite"]).optional(),
+      prompt: z.string().min(1),
+      tags: z.array(z.string()).optional(),
+      taskId: z.string().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    const model = args.model || (args.role === "collector" ? "flash" : "pro");
+    const tags = Array.from(new Set(["command-center", args.role, ...(args.tags || [])]));
+    const createRes = await callConversationService("CreateConversation", {
+      title: args.title,
+      model,
+      tags,
+      prompt: [{ text: args.prompt }],
+    });
+
+    const convId = createRes.ok ? createRes.data?.conversation?.id || null : null;
+
+    await mutateState((state) => {
+      state.dispatchLog.unshift({
+        id: uid("disp"),
+        title: args.title,
+        role: args.role,
+        model,
+        conversationId: convId,
+        prompt: args.prompt.slice(0, 400),
+        status: createRes.ok ? "dispatched_api" : "fallback_host",
+        createdAt: nowIso(),
+      });
+      state.dispatchLog = state.dispatchLog.slice(0, 40);
+      if (args.taskId) {
+        const task = state.tasks.find((t) => t.id === args.taskId);
+        if (task) {
+          task.status = args.role === "supervisor" ? "review" : "in_progress";
+          task.updatedAt = nowIso();
+        }
+      }
+    });
+
+    const snapshot = await buildSnapshot({
+      dispatchResult: {
+        ok: createRes.ok,
+        conversationId: convId,
+        fallbackToHostMessage: !createRes.ok,
+        reason: createRes.reason,
+        prompt: args.prompt,
+        title: args.title,
+      },
+    });
+    return { content: [{ type: "text", text: "dispatched" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_add_repo",
+  {
+    description: "Add a local git repository to Dev Supervisor watchlist and scan immediately",
+    inputSchema: {
+      name: z.string().optional(),
+      repoPath: z.string().min(1),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    const resolved = path.resolve(args.repoPath.trim());
+    const gitSummary = await scanGitRepo(resolved);
+    const displayName = (args.name || path.basename(resolved) || resolved).trim();
+    await mutateState((state) => {
+      const existing = state.repos.find((r) => r.path.toLowerCase() === resolved.toLowerCase());
+      if (existing) {
+        existing.name = displayName;
+        existing.gitSummary = gitSummary;
+        existing.lastScan = gitSummary.scannedAt;
+      } else {
+        state.repos.unshift({
+          id: uid("repo"),
+          name: displayName,
+          path: resolved,
+          lastScan: gitSummary.scannedAt,
+          gitSummary,
+        });
+      }
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "repo_added" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_scan_git",
+  {
+    description: "Re-scan a monitored repository git status, diff stat, and recent commits",
+    inputSchema: {
+      repoId: z.string().min(1),
+    },
+    _meta: APP_ONLY,
+  },
+  async ({ repoId }) => {
+    const state = await loadState();
+    const repo = state.repos.find((r) => r.id === repoId);
+    if (!repo) throw new Error("未找到指定项目仓库");
+    const gitSummary = await scanGitRepo(repo.path);
+    await mutateState((s) => {
+      const target = s.repos.find((r) => r.id === repoId);
+      if (target) {
+        target.gitSummary = gitSummary;
+        target.lastScan = gitSummary.scannedAt;
+      }
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "scanned" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_remove_repo",
+  {
+    description: "Remove a repo from watchlist",
+    inputSchema: { repoId: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ repoId }) => {
+    await mutateState((state) => {
+      state.repos = state.repos.filter((r) => r.id !== repoId);
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "removed" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_delete_task",
+  {
+    description: "Delete a task card",
+    inputSchema: { taskId: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ taskId }) => {
+    await mutateState((state) => {
+      state.tasks = state.tasks.filter((t) => t.id !== taskId);
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "deleted" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_reject_task",
+  {
+    description: "Reject a task in review, send back to in_progress, and log supervisor rejection",
+    inputSchema: {
+      taskId: z.string().min(1),
+      reason: z.string().min(1),
+    },
+    _meta: APP_ONLY,
+  },
+  async ({ taskId, reason }) => {
+    await mutateState((state) => {
+      const task = state.tasks.find((t) => t.id === taskId);
+      if (task) {
+        task.status = "in_progress";
+        task.updatedAt = nowIso();
+        state.reviews.unshift({
+          id: uid("rev"),
+          repoPath: task.repoPath || "",
+          branch: "",
+          agentName: task.assignee || task.title,
+          status: "reject",
+          testSummary: "监工打回",
+          summary: `任务「${task.title}」被打回修改：${reason.trim()}`,
+          issues: [reason.trim()],
+          createdAt: nowIso(),
+        });
+        state.reviews = state.reviews.slice(0, 80);
+      }
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "rejected" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_refresh_feeds",
+  {
+    description: "Fetch real-time intel from enabled sources (HN, GitHub AI, RSS)",
+    inputSchema: {
+      category: z.enum(["all", "ai_tech", "social_trend", "finance", "competitor"]).optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async ({ category }) => {
+    const state = await loadState();
+    const targets = state.sources.filter(
+      (s) => s.enabled && (!category || category === "all" || s.category === category)
+    );
+    const fetched = [];
+    const errors = [];
+
+    await Promise.all(
+      targets.map(async (src) => {
+        try {
+          const items = await fetchSourceItems(src);
+          fetched.push({ srcId: src.id, items });
+        } catch (err) {
+          errors.push(`${src.name}: ${err?.message || "抓取失败"}`);
+        }
+      })
+    );
+
+    let addedCount = 0;
+    await mutateState((s) => {
+      const existingKeys = new Set(
+        s.intel.map((i) => (i.url || i.title).toLowerCase())
+      );
+      const ts = nowIso();
+      for (const batch of fetched) {
+        const src = s.sources.find((x) => x.id === batch.srcId);
+        if (src) src.lastFetchedAt = ts;
+        for (const item of batch.items) {
+          const key = (item.url || item.title).toLowerCase();
+          if (existingKeys.has(key)) continue;
+          existingKeys.add(key);
+          s.intel.unshift({
+            id: uid("intel"),
+            ...item,
+            createdAt: ts,
+          });
+          addedCount++;
+        }
+      }
+      s.intel = s.intel.slice(0, 120);
+    });
+
+    const snapshot = await buildSnapshot({
+      feedRefreshResult: {
+        addedCount,
+        checkedSources: targets.length,
+        errors,
+      },
+    });
+    return { content: [{ type: "text", text: `added_${addedCount}` }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_add_source",
+  {
+    description: "Add a custom RSS/Atom intel source",
+    inputSchema: {
+      name: z.string().min(1),
+      category: z.enum(["ai_tech", "social_trend", "finance", "competitor"]),
+      url: z.string().url(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    await mutateState((state) => {
+      state.sources.push({
+        id: uid("src"),
+        name: args.name.trim(),
+        category: args.category,
+        type: "rss",
+        url: args.url.trim(),
+        enabled: true,
+        lastFetchedAt: null,
+      });
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "source_added" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_toggle_source",
+  {
+    description: "Enable or disable an intel source",
+    inputSchema: { sourceId: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ sourceId }) => {
+    await mutateState((state) => {
+      const src = state.sources.find((s) => s.id === sourceId);
+      if (src) src.enabled = !src.enabled;
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "toggled" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_delete_source",
+  {
+    description: "Delete an intel source",
+    inputSchema: { sourceId: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ sourceId }) => {
+    await mutateState((state) => {
+      state.sources = state.sources.filter((s) => s.id !== sourceId);
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "deleted" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_delete_intel",
+  {
+    description: "Delete a single intel item",
+    inputSchema: { intelId: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ intelId }) => {
+    await mutateState((state) => {
+      state.intel = state.intel.filter((i) => i.id !== intelId);
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "deleted" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_create_schedule",
+  {
+    description: "Create a scheduled automation sidecar.json (user enables it in Automations Dashboard)",
+    inputSchema: {
+      slug: z.string().min(2).max(48),
+      displayName: z.string().min(1),
+      cron: z.string().min(5),
+      timezone: z.string().optional(),
+      prompt: z.string().min(5),
+      description: z.string().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    const cleanSlug = args.slug
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    if (!cleanSlug) throw new Error("无效的任务 ID，请使用英文和短横线");
+    const tz = (args.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai").trim();
+    const cronStr = args.cron.trim().startsWith("CRON_TZ=")
+      ? args.cron.trim()
+      : `CRON_TZ=${tz} ${args.cron.trim()}`;
+
+    const dir = path.join(SIDECARS_DIR, cleanSlug);
+    await fs.mkdir(dir, { recursive: true });
+    const sidecarCfg = {
+      builtin: "schedule",
+      args: [cronStr, "agentapi", "new-conversation", "--", args.prompt.trim()],
+      restart_policy: "always",
+      display_name: args.displayName.trim(),
+      description: (args.description || `定时任务 (${cronStr})`).trim(),
+      agent_permissions: {
+        access_grants: [
+          "mcp(agent-command-center_command_center/publish_intel_item)",
+          "mcp(agent-command-center_command_center/record_supervisor_review)",
+          "mcp(agent-command-center_command_center/upsert_task)",
+          "mcp(agent-command-center_command_center/get_console_state)",
+        ],
+      },
+    };
+    const filePath = path.join(dir, "sidecar.json");
+    await fs.writeFile(filePath, JSON.stringify(sidecarCfg, null, 2), "utf-8");
+
+    const snapshot = await buildSnapshot({
+      scheduleCreated: {
+        id: cleanSlug,
+        displayName: sidecarCfg.display_name,
+        cron: cronStr,
+        filePath,
+      },
+    });
+    return { content: [{ type: "text", text: "schedule_created" }], structuredContent: snapshot };
+  }
+);
+
+async function main() {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}
+
+main().catch((err) => {
+  console.error("[agent-command-center] Fatal error:", err);
+  process.exit(1);
+});

@@ -1,0 +1,12 @@
+{
+  "name": "agent-command-center",
+  "displayName": "Agent 中控台",
+  "version": "1.0.0",
+  "description": "多 Agent 可视化指挥中控台：实时雷达与一键派发、开发监工 Git/测试审查、任务流转看板、全领域热点情报流与定时调度管理。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Agent 中控台，查看当前活跃 Agent 状态和最新热点情报",
+    "派发一个热点收集 Agent 抓取今日 AI 开源与财经异动并推送到中控台",
+    "让开发监工 Agent 扫描当前仓库代码改动并写入中控台审查记录"
+  ]
+}
