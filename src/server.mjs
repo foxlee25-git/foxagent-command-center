@@ -46,6 +46,7 @@ function defaultState() {
   const ts = nowIso();
   return {
     version: 1,
+    theme: "obsidian-studio",
     repos: [],
     tasks: [
       {
@@ -335,7 +336,7 @@ function stripTags(html = "") {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&apos;|&#39;/g, "'")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -455,6 +456,7 @@ async function buildSnapshot(extra = {}) {
     meta: {
       updatedAt: nowIso(),
       dataDir: DATA_DIR,
+      theme: state.theme || "obsidian-studio",
       liveApiConnected: conversations.connected,
       liveApiReason: conversations.reason,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai",
@@ -754,6 +756,31 @@ registerAppTool(
   async () => {
     const snapshot = await buildSnapshot();
     return { content: [{ type: "text", text: "ok" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_set_theme",
+  {
+    description: "Persist selected pixel studio UI theme",
+    inputSchema: {
+      theme: z.enum([
+        "obsidian-studio",
+        "cyber-bunker",
+        "sunlit-atelier",
+        "retro-guild",
+        "gameboy-lab",
+      ]),
+    },
+    _meta: APP_ONLY,
+  },
+  async ({ theme }) => {
+    await mutateState((state) => {
+      state.theme = theme;
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: `theme_${theme}` }], structuredContent: snapshot };
   }
 );
 

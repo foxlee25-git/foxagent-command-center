@@ -1,99 +1,174 @@
 import {
   App,
-  applyDocumentTheme,
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
 
-const app = new App({ name: "Agent Command Center", version: "1.1.0" }, {});
+const app = new App({ name: "Agent Command Center", version: "2.0.0" }, {});
 
 // ---------------------------------------------------------------------------
-// 8-bit Crisp Pixel SVG Sprites (zero external assets, CSP-safe)
+// 5 Distinct Pixel Studio Themes
 // ---------------------------------------------------------------------------
-const PIXEL_ICONS = {
-  radar: (sz = 20) => `<svg class="px-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" shape-rendering="crispEdges">
-    <rect x="5" y="2" width="6" height="1" fill="var(--px-accent)"/>
-    <rect x="5" y="13" width="6" height="1" fill="var(--px-accent)"/>
-    <rect x="2" y="5" width="1" height="6" fill="var(--px-accent)"/>
-    <rect x="13" y="5" width="1" height="6" fill="var(--px-accent)"/>
-    <rect x="3" y="3" width="2" height="2" fill="var(--px-accent)"/>
-    <rect x="11" y="3" width="2" height="2" fill="var(--px-accent)"/>
-    <rect x="3" y="11" width="2" height="2" fill="var(--px-accent)"/>
-    <rect x="11" y="11" width="2" height="2" fill="var(--px-accent)"/>
-    <rect x="7" y="7" width="2" height="2" fill="var(--px-accent)"/>
-    <rect x="9" y="6" width="1" height="1" fill="var(--px-green)"/>
-    <rect x="10" y="5" width="2" height="2" fill="var(--px-green)"/>
-    <rect x="4" y="9" width="2" height="2" fill="var(--px-amber)"/>
-  </svg>`,
+const THEMES = [
+  {
+    id: "obsidian-studio",
+    name: "深夜暖光工作室",
+    en: "Cozy Obsidian",
+    badge: "FLOOR 01",
+    eyebrow: "YOUR SPACE, YOUR PACE",
+    title: "AI Office.",
+    subtitle: "让想法有处落座，让工作保持专注。",
+    mood: "一个安静的思考空间",
+    tag: "黑金暖光 · 静谧专注",
+  },
+  {
+    id: "cyber-bunker",
+    name: "赛博像素指挥舱",
+    en: "Neon Cyber Bunker",
+    badge: "SECTOR 07",
+    eyebrow: "TACTICAL MULTI-AGENT OPS",
+    title: "Cyber HQ.",
+    subtitle: "全息战情沙盘与并发 Agent 战术调度中心。",
+    mood: "全息态势监控在线",
+    tag: "霓虹青粉 · 战术终端",
+  },
+  {
+    id: "sunlit-atelier",
+    name: "晨光北欧像素画室",
+    en: "Sunlit Atelier",
+    badge: "LOFT 03",
+    eyebrow: "MORNING CLARITY · LIGHT MODE",
+    title: "Sunlit Studio.",
+    subtitle: "清透日光与咖啡香气里的多 Agent 协作空间。",
+    mood: "阳光洒满的灵感桌面",
+    tag: "浅色治愈 · 暖木日光",
+  },
+  {
+    id: "retro-guild",
+    name: "16-Bit 像素冒险公会",
+    en: "JRPG Guildhall",
+    badge: "GUILD HALL",
+    eyebrow: "QUEST BOARD & PARTY MANAGER",
+    title: "Agent Guild.",
+    subtitle: "招募侦察兵、开发勇者与监工长老，推进主线任务。",
+    mood: "壁炉温暖 · 任务悬赏中",
+    tag: "复古 RPG · 鎏金像素框",
+  },
+  {
+    id: "gameboy-lab",
+    name: "复古绿幕终端实验室",
+    en: "Phosphor Lab",
+    badge: "LAB-88",
+    eyebrow: "MONOCHROME PHOSPHOR CONSOLE",
+    title: "Phosphor Lab.",
+    subtitle: "极客单色荧光绿终端，零干扰硬核盯盘。",
+    mood: "CRT 信号稳定 · 4-SHADE",
+    tag: "复古绿幕 · 极客硬核",
+  },
+];
 
-  collector: (sz = 24) => `<svg class="px-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" shape-rendering="crispEdges">
-    <rect x="7" y="1" width="2" height="2" fill="var(--px-red)"/>
-    <rect x="4" y="3" width="8" height="2" fill="var(--px-amber)"/>
-    <rect x="3" y="5" width="10" height="6" fill="var(--px-accent)"/>
-    <rect x="5" y="7" width="2" height="2" fill="#0b101d"/>
-    <rect x="9" y="7" width="2" height="2" fill="#0b101d"/>
-    <rect x="6" y="10" width="4" height="1" fill="#0b101d"/>
-    <rect x="4" y="11" width="8" height="3" fill="var(--px-amber)"/>
-    <rect x="4" y="14" width="3" height="2" fill="var(--px-ink)"/>
-    <rect x="9" y="14" width="3" height="2" fill="var(--px-ink)"/>
-  </svg>`,
-
-  supervisor: (sz = 24) => `<svg class="px-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" shape-rendering="crispEdges">
-    <rect x="3" y="2" width="10" height="2" fill="var(--px-red)"/>
-    <rect x="4" y="4" width="8" height="1" fill="var(--px-amber)"/>
-    <rect x="3" y="5" width="10" height="6" fill="var(--px-purple)"/>
-    <rect x="4" y="7" width="8" height="2" fill="#0b101d"/>
-    <rect x="5" y="7" width="2" height="2" fill="var(--px-red)"/>
-    <rect x="9" y="7" width="2" height="2" fill="var(--px-red)"/>
-    <rect x="4" y="11" width="8" height="3" fill="var(--px-ink-dim)"/>
-    <rect x="4" y="14" width="3" height="2" fill="var(--px-ink)"/>
-    <rect x="9" y="14" width="3" height="2" fill="var(--px-ink)"/>
-  </svg>`,
-
-  dev: (sz = 24) => `<svg class="px-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" shape-rendering="crispEdges">
-    <rect x="4" y="2" width="8" height="2" fill="var(--px-green)"/>
-    <rect x="3" y="4" width="10" height="7" fill="var(--px-green)"/>
-    <rect x="5" y="6" width="2" height="2" fill="#0b101d"/>
-    <rect x="9" y="6" width="2" height="2" fill="#0b101d"/>
-    <rect x="6" y="9" width="4" height="1" fill="#0b101d"/>
-    <rect x="2" y="11" width="12" height="3" fill="var(--px-accent)"/>
-    <rect x="4" y="14" width="3" height="2" fill="var(--px-ink)"/>
-    <rect x="9" y="14" width="3" height="2" fill="var(--px-ink)"/>
-  </svg>`,
-
-  flame: (sz = 16) => `<svg class="px-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" shape-rendering="crispEdges">
-    <rect x="7" y="1" width="2" height="2" fill="var(--px-red)"/>
-    <rect x="6" y="3" width="4" height="2" fill="var(--px-red)"/>
-    <rect x="4" y="5" width="8" height="4" fill="var(--px-red)"/>
-    <rect x="3" y="8" width="10" height="5" fill="var(--px-amber)"/>
-    <rect x="6" y="8" width="4" height="4" fill="#fff7b2"/>
-    <rect x="5" y="13" width="6" height="2" fill="var(--px-amber)"/>
-  </svg>`,
-
-  eye: (sz = 16) => `<svg class="px-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" shape-rendering="crispEdges">
-    <rect x="4" y="4" width="8" height="2" fill="var(--px-amber)"/>
-    <rect x="2" y="6" width="12" height="4" fill="var(--px-amber)"/>
-    <rect x="4" y="10" width="8" height="2" fill="var(--px-amber)"/>
-    <rect x="6" y="6" width="4" height="4" fill="#0b101d"/>
-    <rect x="7" y="7" width="2" height="2" fill="var(--px-red)"/>
-  </svg>`,
-
-  quest: (sz = 16) => `<svg class="px-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" shape-rendering="crispEdges">
-    <rect x="3" y="2" width="10" height="12" fill="var(--px-accent)"/>
-    <rect x="5" y="1" width="6" height="2" fill="var(--px-amber)"/>
-    <rect x="5" y="5" width="6" height="2" fill="#0b101d"/>
-    <rect x="5" y="8" width="6" height="2" fill="#0b101d"/>
-    <rect x="5" y="11" width="4" height="2" fill="#0b101d"/>
-  </svg>`,
-
-  clock: (sz = 16) => `<svg class="px-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" shape-rendering="crispEdges">
-    <rect x="4" y="2" width="8" height="2" fill="var(--px-green)"/>
-    <rect x="4" y="12" width="8" height="2" fill="var(--px-green)"/>
-    <rect x="2" y="4" width="2" height="8" fill="var(--px-green)"/>
-    <rect x="12" y="4" width="2" height="8" fill="var(--px-green)"/>
-    <rect x="7" y="4" width="2" height="5" fill="var(--px-amber)"/>
-    <rect x="9" y="7" width="3" height="2" fill="var(--px-amber)"/>
-  </svg>`,
-};
+// 4 Core AI Team Characters positioned on the 4 corner desks of each diorama
+const TEAM_AGENTS = [
+  {
+    id: "intel",
+    letter: "I",
+    name: "Intel",
+    cn: "热点侦察官",
+    role: "collector",
+    model: "flash",
+    pos: { left: "26%", top: "33%" },
+    direction: "7×24h 追踪 AI 科技开源、社媒热搜、财经异动与竞品动态，去重提炼并自动推送至情报流。",
+    starters: [
+      {
+        label: "抓取今日 4 大领域高热情报并入库",
+        prompt: "你现在是「热点情报收集 Agent」。请检索最近 24 小时内 AI/科技开源、社媒/流量热搜、财经/金融异动、竞品动态最具即时性的 6 条重点，逐条调用 publish_intel_item 写入中控台，并给出 3 句话总结。",
+      },
+      {
+        label: "只盯 AI / GitHub 开源前沿项目",
+        prompt: "你现在是「热点情报收集 Agent」。请聚焦最近 24 小时 AI 与开源生态（GitHub、Hacker News、模型发布），整理 5 条高价值更新并调用 publish_intel_item(category='ai_tech') 写入中控台。",
+      },
+      {
+        label: "监控财经市场异动与竞品动态",
+        prompt: "你现在是「热点情报收集 Agent」。请检索最新全球财经异动与核心竞品动态，提炼 5 条关键情报调用 publish_intel_item 写入中控台。",
+      },
+    ],
+    targetTab: "intel",
+  },
+  {
+    id: "supervisor",
+    letter: "S",
+    name: "Supervisor",
+    cn: "代码监工官",
+    role: "supervisor",
+    model: "pro",
+    pos: { left: "74%", top: "33%" },
+    direction: "盯紧所有开发 Agent 的代码改动、分支状态与单测结果，不通过自动打回并沉淀审计日志。",
+    starters: [
+      {
+        label: "扫描受监控仓库 Git 改动并做代码审查",
+        prompt: "你现在是「开发监工 Agent」。请先调用 get_console_state 读取受监控的仓库与待验收任务，检查 git status / diff 与测试，调用 record_supervisor_review 将审查结论写入中控台。",
+      },
+      {
+        label: "检查看板中所有待验收任务并给出结论",
+        prompt: "你现在是「开发监工 Agent」。请调用 get_console_state 查看 status='review' 的任务，逐项核验完成质量，通过则 upsert_task 改为 done，否则改回 in_progress 并写入 record_supervisor_review。",
+      },
+      {
+        label: "生成一份全盘风险与测试覆盖体检报告",
+        prompt: "你现在是「开发监工 Agent」。请对当前重点仓库做一次安全与回归测试体检，将风险点调用 record_supervisor_review 写入中控台。",
+      },
+    ],
+    targetTab: "supervisor",
+  },
+  {
+    id: "frontend",
+    letter: "F",
+    name: "Frontend",
+    cn: "前端开发伙伴",
+    role: "dev",
+    model: "pro",
+    pos: { left: "26%", top: "68%" },
+    direction: "负责页面视觉、组件交互、响应式布局与主题皮肤打磨，完成后自动提请监工验收。",
+    starters: [
+      {
+        label: "领取看板待分配任务并开始前端开发",
+        prompt: "你现在是「前端开发 Agent」。请调用 get_console_state 查看看板待分配的前端任务，在独立工作区完成开发和自测，完成后调用 upsert_task 更新为 review 提请监工验收。",
+      },
+      {
+        label: "排查当前 UI 响应式适配与视觉细节",
+        prompt: "你现在是「前端开发 Agent」。请检查当前项目的界面在宽屏与窄侧边栏下的排版与交互，修复发现的问题并提请监工验收。",
+      },
+      {
+        label: "把新想法拆成前端实现方案与任务卡",
+        prompt: "你现在是「前端开发 Agent」。请帮我把新页面需求拆解为 3~5 个清晰的任务卡，并调用 upsert_task 写入中控台看板。",
+      },
+    ],
+    targetTab: "kanban",
+  },
+  {
+    id: "backend",
+    letter: "B",
+    name: "Backend",
+    cn: "后端架构伙伴",
+    role: "dev",
+    model: "pro",
+    pos: { left: "74%", top: "68%" },
+    direction: "负责服务端接口、数据持久化、定时调度与外部数据源接入，保证高可靠与单测通过。",
+    starters: [
+      {
+        label: "接入新的业务数据源或 webhook 推送",
+        prompt: "你现在是「后端开发 Agent」。请检查中控台服务端数据源架构，准备扩展新的业务 API / 飞书或钉钉推送能力，并补齐验证测试后提请监工验收。",
+      },
+      {
+        label: "优化并发抓取与任务持久化性能",
+        prompt: "你现在是「后端开发 Agent」。请审计服务端并发抓取、错误处理与文件锁写入逻辑，优化健壮性并跑完回归测试后提交监工审查。",
+      },
+      {
+        label: "将后端需求拆分为可执行任务卡",
+        prompt: "你现在是「后端开发 Agent」。请梳理当前系统的后端待办项，调用 upsert_task 写入中控台看板并标明优先级。",
+      },
+    ],
+    targetTab: "kanban",
+  },
+];
 
 const CATEGORY_META = {
   ai_tech: { label: "AI/科技开源", tag: "AI", cls: "badge-info" },
@@ -105,29 +180,32 @@ const CATEGORY_META = {
 const URGENCY_META = {
   hot: { label: "★ 高热异动", cls: "badge-danger" },
   watch: { label: "▲ 重点关注", cls: "badge-warn" },
-  normal: { label: "■ 常规追踪", cls: "badge-muted" },
+  normal: { label: "常规追踪", cls: "badge-muted" },
 };
 
 const KANBAN_COLS = [
-  { key: "todo", label: "待分配", code: "LV.1" },
-  { key: "in_progress", label: "开发中", code: "LV.2" },
-  { key: "review", label: "监工验收", code: "BOSS" },
-  { key: "done", label: "已完成", code: "CLEAR" },
+  { key: "todo", label: "待分配" },
+  { key: "in_progress", label: "开发中" },
+  { key: "review", label: "监工验收" },
+  { key: "done", label: "已完成" },
 ];
+
+const SCENES = window.__THEME_SCENES__ || {};
 
 const ui = {
   snapshot: null,
-  activeTab: "radar",
+  theme: "obsidian-studio",
+  showThemePicker: true,
+  activeTab: "radar", // radar (AI Office) | supervisor | kanban | intel
+  selectedAgentId: "intel",
   busy: false,
   autoRefresh: false,
   autoTimer: null,
-  dispatchRole: "collector",
-  dispatchCategory: "all",
-  dispatchModel: "flash",
-  dispatchTitle: "实时热点情报收集任务",
-  dispatchPrompt: "",
-  dispatchRepo: "",
+  // Quick composer in AI Office
+  composerModel: "flash",
+  composerPrompt: "",
   lastFallbackPrompt: null,
+  // Sub-view toggles
   showManualReview: false,
   showNewTask: false,
   rejectingTaskId: null,
@@ -162,53 +240,42 @@ function toast(msg, type = "info") {
   if (!container) return;
   const el = document.createElement("div");
   el.className = `toast ${type}`;
-  el.textContent = `[SYS] ${msg}`;
+  el.textContent = msg;
   container.appendChild(el);
-  setTimeout(() => el.remove(), 3800);
+  setTimeout(() => el.remove(), 3600);
 }
 
-function defaultDispatchPreset(role, category = "all", repo = "") {
-  if (role === "collector") {
-    const catLabel =
-      category === "all"
-        ? "AI/科技开源、社媒/流量热搜、财经/金融异动、竞品动态全部 4 大领域"
-        : CATEGORY_META[category]?.label || category;
-    return {
-      title: `热点情报收集 · ${category === "all" ? "全领域" : CATEGORY_META[category]?.label}`,
-      model: "flash",
-      prompt: `你现在是「热点情报收集 Agent」。请检索最近 24 小时内【${catLabel}】最具即时性和业务价值的热点与异动（5~8 条），去重并提炼每条的核心影响，然后逐条调用 MCP 工具 publish_intel_item 写入 Agent 中控台，最后给我输出一份 3 句话总览。`,
-    };
-  }
-  if (role === "supervisor") {
-    const target = repo || "<请替换为你的项目目录>";
-    return {
-      title: `开发监工巡检 · ${repo ? repo.split(/[\\/]/).pop() : "当前仓库"}`,
-      model: "pro",
-      prompt: `你现在是「开发监工 Agent」。请检查仓库 ${target} 的当前 git status、git diff 和近期提交，运行核心测试/构建检查，评估是否存在 Bug、边界遗漏或偏离需求，然后调用 MCP 工具 record_supervisor_review 将审查结论（pass/reject/warn、测试摘要与问题清单）写入中控台。`,
-    };
-  }
-  if (role === "dev") {
-    const target = repo || "<请替换为你的项目目录>";
-    return {
-      title: `开发执行任务 · ${repo ? repo.split(/[\\/]/).pop() : "新功能"}`,
-      model: "pro",
-      prompt: `你现在是「开发执行 Agent」，负责在仓库 ${target} 中完成以下开发需求：\n1. \n完成后运行测试，并调用 MCP 工具 upsert_task 将对应任务状态更新为 review，等待监工 Agent 验收。`,
-    };
-  }
-  return {
-    title: "自定义多 Agent 任务",
-    model: "flash",
-    prompt: "请执行以下任务，并将关键结果汇总回报：",
-  };
+function getThemeMeta(id = ui.theme) {
+  return THEMES.find((t) => t.id === id) || THEMES[0];
 }
 
-function initDefaultPreset() {
-  const p = defaultDispatchPreset(ui.dispatchRole, ui.dispatchCategory, ui.dispatchRepo);
-  ui.dispatchTitle = p.title;
-  ui.dispatchModel = p.model;
-  ui.dispatchPrompt = p.prompt;
+function getSelectedAgent() {
+  return TEAM_AGENTS.find((a) => a.id === ui.selectedAgentId) || TEAM_AGENTS[0];
 }
-initDefaultPreset();
+
+function selectAgent(agentId) {
+  ui.selectedAgentId = agentId;
+  const ag = getSelectedAgent();
+  ui.composerModel = ag.model;
+  ui.composerPrompt = ag.starters[0].prompt;
+  render();
+}
+
+// Init default composer text
+ui.composerPrompt = TEAM_AGENTS[0].starters[0].prompt;
+
+function applyStudioTheme(themeId) {
+  ui.theme = THEMES.some((t) => t.id === themeId) ? themeId : "obsidian-studio";
+  document.documentElement.setAttribute("data-studio-theme", ui.theme);
+}
+
+async function switchStudioTheme(themeId) {
+  applyStudioTheme(themeId);
+  render();
+  const meta = getThemeMeta(themeId);
+  toast(`已切换皮肤：${meta.name} (${meta.en})`, "success");
+  await callTool("app_set_theme", { theme: ui.theme }, true);
+}
 
 async function callTool(name, args = {}, silent = false) {
   if (!silent) {
@@ -223,6 +290,9 @@ async function callTool(name, args = {}, silent = false) {
     }
     if (res?.structuredContent) {
       ui.snapshot = res.structuredContent;
+      if (res.structuredContent.meta?.theme) {
+        applyStudioTheme(res.structuredContent.meta.theme);
+      }
     }
     return res?.structuredContent || null;
   } catch (err) {
@@ -250,7 +320,7 @@ async function dispatchAgent({ title, role, model, prompt, tags = [], taskId }) 
 
   if (dr.ok) {
     ui.lastFallbackPrompt = null;
-    toast(`已后台出动 Agent「${title}」`, "success");
+    toast(`已后台派发「${title}」`, "success");
     render();
     return;
   }
@@ -264,7 +334,7 @@ async function dispatchAgent({ title, role, model, prompt, tags = [], taskId }) 
         _meta: { "com.google.antigravity/message": { target: "new" } },
       });
       ui.lastFallbackPrompt = null;
-      toast(`已通过宿主出动 Agent「${title}」`, "success");
+      toast(`已通过 Antigravity 启动「${title}」`, "success");
       render();
       return;
     } catch {
@@ -287,7 +357,7 @@ function toggleAutoRefresh() {
     ui.autoTimer = setInterval(() => {
       if (!ui.busy) callTool("app_refresh_state", {}, true).then(() => render());
     }, 10000);
-    toast("AUTO-SCAN 10s 已开启", "success");
+    toast("已开启每 10 秒自动扫描", "success");
   }
   render();
 }
@@ -301,349 +371,345 @@ async function openExternalUrl(url) {
   }
 }
 
+function agentLiveMetric(agent, snap) {
+  const k = snap.kpis || {};
+  if (agent.id === "intel") {
+    return `${k.totalIntel || 0} 条情报 · ${k.hotIntel || 0} 高热`;
+  }
+  if (agent.id === "supervisor") {
+    return `${snap.reviews?.length || 0} 审查 · ${snap.repos?.length || 0} 仓库`;
+  }
+  const devTasks = (snap.tasks || []).filter((t) => t.status === "in_progress" || t.status === "todo").length;
+  return `${devTasks} 项待办/开发中`;
+}
+
 // ---------------------------------------------------------------------------
-// Renderers (Pixel-Art Command Center)
+// Render Sections
 // ---------------------------------------------------------------------------
-function renderHeader(snap) {
+function renderLeftRail(snap) {
+  const k = snap.kpis || {};
   const live = snap.meta?.liveApiConnected;
+
+  const navs = [
+    { id: "radar", icon: "⊞", label: "AI Office", count: String(k.runningAgents || 0).padStart(2, "0") },
+    { id: "supervisor", icon: "◎", label: "开发监工", count: String(snap.reviews?.length || 0).padStart(2, "0") },
+    { id: "kanban", icon: "▤", label: "任务看板", count: String(k.activeTasks || 0).padStart(2, "0") },
+    { id: "intel", icon: "✦", label: "热点情报", count: String(k.totalIntel || 0).padStart(2, "0") },
+  ];
+
   return `
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-icon">${PIXEL_ICONS.radar(22)}</div>
-        <div>
-          <div class="brand-title">
-            <span>AGENT 指挥中控台</span>
-            <span class="ver-tag">8-BIT HQ</span>
-          </div>
-          <div class="brand-sub">
-            <span class="status-dot ${live ? "live" : "local"}"></span>
-            <span>${live ? "ONLINE · 直连 ANTIGRAVITY 引擎" : "LOCAL · 持久化指挥模式"}</span>
-            <span>|</span>
-            <span>SYNC ${fmtTime(snap.meta?.updatedAt)}</span>
-          </div>
+    <aside class="left-rail">
+      <div class="ws-box">
+        <span>个人工作空间</span>
+        <span class="mono" style="color:var(--ink-muted)">⌘</span>
+      </div>
+
+      <div>
+        <div class="rail-section-label"><span>WORKSPACE</span></div>
+        <div class="rail-nav">
+          ${navs
+            .map(
+              (n) => `
+            <button class="rail-item ${ui.activeTab === n.id ? "active" : ""}" data-tab="${n.id}">
+              <span class="rail-item-left">
+                <span>${n.icon}</span>
+                <span>${n.label}</span>
+              </span>
+              <span class="rail-count">${n.count}</span>
+            </button>`
+            )
+            .join("")}
         </div>
       </div>
-      <div class="topbar-actions">
-        <button class="btn ${ui.autoRefresh ? "btn-success" : ""}" data-action="toggle-auto">
-          ${ui.autoRefresh ? "[●] 10s 自动扫描" : "[ ] 自动扫描"}
-        </button>
-        <button class="btn" data-action="refresh" ${ui.busy ? "disabled" : ""}>
-          [↻] 刷新状态
-        </button>
+
+      <div>
+        <div class="rail-section-label">
+          <span>AI TEAM</span>
+          <span class="mono">0${TEAM_AGENTS.length}</span>
+        </div>
+        <div class="rail-nav">
+          ${TEAM_AGENTS.map(
+            (ag) => `
+            <button class="rail-item ${ui.selectedAgentId === ag.id ? "active" : ""}" data-select-agent="${ag.id}">
+              <span class="rail-item-left">
+                <span class="monogram">${ag.letter}</span>
+                <span>${ag.name}</span>
+              </span>
+              ${ui.selectedAgentId === ag.id ? `<span class="square-dot"></span>` : ""}
+            </button>`
+          ).join("")}
+        </div>
       </div>
-    </header>
+
+      <div class="rail-footer">
+        <div class="live-indicator">
+          <span class="dot ${live ? "dot-live" : "dot-warn"}"></span>
+          <span>${live ? "已直连 Antigravity" : "本地中控持久化"}</span>
+        </div>
+        <div class="mono">定时任务: ${k.schedulesCount || 0} · 同步 ${fmtTime(snap.meta?.updatedAt)}</div>
+      </div>
+    </aside>
   `;
 }
 
-function renderPixelStage(snap) {
-  const k = snap.kpis || {};
-  const running = k.runningAgents || 0;
-  const inDev = (snap.tasks || []).filter((t) => t.status === "in_progress").length;
-  const inReview = (snap.tasks || []).filter((t) => t.status === "review").length;
-  const intelCount = k.totalIntel || 0;
-
+function renderThemePicker() {
   return `
-    <section class="pixel-stage">
-      <div class="stage-head">
-        <span><strong>[PIXEL COMMAND FLOOR]</strong> · 点击任意像素工位直达对应控制台</span>
-        <span class="badge ${running > 0 ? "badge-success" : "badge-muted"}">
-          ${running > 0 ? `● ${running} AGENT 作业中` : "STANDBY 待命"}
-        </span>
+    <section class="theme-drawer">
+      <div class="theme-drawer-head">
+        <span>🎨 选择像素工作室皮肤（5 套独立场景 + UI 风格，点击即时切换并持久化）</span>
+        <button class="btn btn-xs" data-action="toggle-themes">收起</button>
       </div>
-      <div class="stage-grid">
-        <div class="sprite-bay ${intelCount > 0 ? "active-bay" : ""}" data-tab="intel">
-          <div class="sprite-avatar ${intelCount > 0 ? "bobbing" : ""}">${PIXEL_ICONS.collector(26)}</div>
-          <div class="sprite-info">
-            <div class="sprite-name">情报侦察兵 · COLLECTOR</div>
-            <div class="sprite-bubble">${intelCount > 0 ? `已入库 ${intelCount} 条情报 (${k.hotIntel || 0}高热)` : "待命中 · 点击抓取热点"}</div>
-          </div>
-        </div>
-        <div class="sprite-bay ${inReview > 0 || (k.rejectAlerts || 0) > 0 ? "active-bay" : ""}" data-tab="supervisor">
-          <div class="sprite-avatar ${inReview > 0 ? "bobbing" : ""}">${PIXEL_ICONS.supervisor(26)}</div>
-          <div class="sprite-info">
-            <div class="sprite-name">代码监工官 · SUPERVISOR</div>
-            <div class="sprite-bubble">${inReview > 0 ? `盯着 ${inReview} 项待验收任务!` : `已审查 ${snap.reviews?.length || 0} 次 · 监控 ${snap.repos?.length || 0} 仓`}</div>
-          </div>
-        </div>
-        <div class="sprite-bay ${inDev > 0 || running > 0 ? "active-bay" : ""}" data-tab="kanban">
-          <div class="sprite-avatar ${inDev > 0 || running > 0 ? "bobbing" : ""}">${PIXEL_ICONS.dev(26)}</div>
-          <div class="sprite-info">
-            <div class="sprite-name">开发突击队 · DEV SQUAD</div>
-            <div class="sprite-bubble">${inDev > 0 ? `${inDev} 个任务并行开发中` : `看板共 ${k.activeTasks || 0} 项活跃任务`}</div>
-          </div>
-        </div>
+      <div class="theme-cards">
+        ${THEMES.map((t) => {
+          const active = ui.theme === t.id;
+          const imgSrc = SCENES[t.id] || "";
+          return `
+            <button class="theme-card ${active ? "active" : ""}" data-set-theme="${t.id}">
+              ${imgSrc ? `<img class="theme-thumb" src="${imgSrc}" alt="${esc(t.name)}" />` : `<div class="theme-thumb"></div>`}
+              <div class="theme-card-meta">
+                <div class="theme-card-name">
+                  <span>${esc(t.name)}</span>
+                  ${active ? `<span style="color:var(--accent)">●</span>` : ""}
+                </div>
+                <div class="theme-card-tag">${esc(t.tag)}</div>
+              </div>
+            </button>`;
+        }).join("")}
       </div>
     </section>
   `;
 }
 
-function renderKpis(snap) {
-  const k = snap.kpis || {};
-  const convPct = k.totalConversations ? Math.min(100, Math.round(((k.runningAgents || 0) / k.totalConversations) * 100)) : 0;
-  const taskTotal = Math.max(1, (snap.tasks || []).length);
-  const doneCnt = (snap.tasks || []).filter((t) => t.status === "done").length;
-  const donePct = Math.round((doneCnt / taskTotal) * 100);
-
-  return `
-    <section class="kpi-grid">
-      <div class="kpi-card" data-tab="radar">
-        <div class="kpi-label"><span>ACTIVE AGENTS</span>${PIXEL_ICONS.radar(14)}</div>
-        <div class="kpi-value">${k.runningAgents ?? 0} <span class="kpi-sub">/ ${k.totalConversations ?? 0}</span></div>
-        <div class="hp-bar"><div class="hp-fill" style="width:${convPct}%;background:var(--px-green)"></div></div>
-      </div>
-      <div class="kpi-card" data-tab="kanban">
-        <div class="kpi-label"><span>QUEST TASKS</span>${PIXEL_ICONS.quest(14)}</div>
-        <div class="kpi-value">${k.activeTasks ?? 0} <span class="kpi-sub">${k.reviewTasks ?? 0} 待审</span></div>
-        <div class="hp-bar"><div class="hp-fill" style="width:${donePct}%;background:var(--px-accent)"></div></div>
-      </div>
-      <div class="kpi-card" data-tab="supervisor">
-        <div class="kpi-label"><span>REJECT ALERTS</span>${PIXEL_ICONS.eye(14)}</div>
-        <div class="kpi-value" style="color:${(k.rejectAlerts || 0) > 0 ? "var(--px-red)" : "inherit"}">
-          ${k.rejectAlerts ?? 0} <span class="kpi-sub">${snap.repos?.length || 0} 仓库</span>
-        </div>
-        <div class="hp-bar"><div class="hp-fill" style="width:${Math.min(100, (k.rejectAlerts || 0) * 25)}%;background:var(--px-red)"></div></div>
-      </div>
-      <div class="kpi-card" data-tab="intel">
-        <div class="kpi-label"><span>HOT INTEL</span>${PIXEL_ICONS.flame(14)}</div>
-        <div class="kpi-value">${k.totalIntel ?? 0} <span class="kpi-sub">${k.hotIntel ?? 0} 高热</span></div>
-        <div class="hp-bar"><div class="hp-fill" style="width:${Math.min(100, (k.totalIntel || 0) * 4)}%;background:var(--px-amber)"></div></div>
-      </div>
-      <div class="kpi-card" data-tab="intel">
-        <div class="kpi-label"><span>CRON JOBS</span>${PIXEL_ICONS.clock(14)}</div>
-        <div class="kpi-value">${k.schedulesCount ?? 0} <span class="kpi-sub">定时</span></div>
-        <div class="hp-bar"><div class="hp-fill" style="width:${Math.min(100, (k.schedulesCount || 0) * 25)}%;background:var(--px-purple)"></div></div>
-      </div>
-    </section>
-  `;
-}
-
-function renderNav(snap) {
-  const k = snap.kpis || {};
-  const tabs = [
-    { id: "radar", icon: PIXEL_ICONS.radar(15), label: "Agent 雷达 & 派发", count: k.totalConversations ?? 0 },
-    { id: "supervisor", icon: PIXEL_ICONS.eye(15), label: "开发监工面板", count: snap.reviews?.length ?? 0 },
-    { id: "kanban", icon: PIXEL_ICONS.quest(15), label: "任务流转看板", count: k.activeTasks ?? 0 },
-    { id: "intel", icon: PIXEL_ICONS.flame(15), label: "热点情报 & 定时", count: k.totalIntel ?? 0 },
-  ];
-  return `
-    <nav class="nav-tabs">
-      ${tabs
-        .map(
-          (t) => `
-        <button class="nav-tab ${ui.activeTab === t.id ? "active" : ""}" data-tab="${t.id}">
-          ${t.icon}
-          <span>${t.label}</span>
-          <span class="count-pill">${t.count}</span>
-        </button>`
-        )
-        .join("")}
-    </nav>
-  `;
-}
-
-function renderRadarTab(snap) {
-  const roles = [
-    { id: "collector", label: "[热点收集]" },
-    { id: "supervisor", label: "[开发监工]" },
-    { id: "dev", label: "[开发执行]" },
-    { id: "custom", label: "[自定义]" },
-  ];
-
+function renderOfficeView(snap) {
+  const tm = getThemeMeta();
+  const ag = getSelectedAgent();
+  const imgSrc = SCENES[ui.theme] || "";
   const convs = snap.conversations || [];
   const dispatches = snap.dispatchLog || [];
-  const repos = snap.repos || [];
 
   return `
-    <div class="two-col">
-      <!-- Left: Dispatch Studio -->
-      <div class="panel stack">
-        <div class="panel-header" style="margin-bottom:0">
-          <div class="panel-title">${PIXEL_ICONS.dev(18)}<span>一键派发新 Agent · DISPATCH</span></div>
-          <span class="badge badge-info">READY</span>
+    <!-- Hero Pixel Diorama Card -->
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span class="square-dot"></span>
+          <span>团队办公室</span>
+        </div>
+        <span style="font-size:11.5px;color:var(--ink-muted)">4 个角色 · 像素视觉层 · 点击工位切换</span>
+      </div>
+
+      <div class="diorama-frame">
+        ${imgSrc ? `<img class="diorama-img" src="${imgSrc}" alt="${esc(tm.name)}" />` : ""}
+        <div class="diorama-overlay-top">
+          <span class="diorama-chip">FOX STUDIO · ${esc(tm.badge)}</span>
+          <span class="diorama-chip">${esc(tm.name)}</span>
         </div>
 
-        <div>
-          <span class="field-label">1. 选择出战岗位</span>
-          <div class="pill-group">
-            ${roles
-              .map(
-                (r) => `
-              <button class="pill ${ui.dispatchRole === r.id ? "active" : ""}" data-dispatch-role="${r.id}">
-                ${r.label}
-              </button>`
-              )
-              .join("")}
-          </div>
+        ${TEAM_AGENTS.map((member) => {
+          const active = ui.selectedAgentId === member.id;
+          return `
+            <button class="desk-hotspot ${active ? "active" : ""}"
+                    style="left:${member.pos.left};top:${member.pos.top}"
+                    data-select-agent="${member.id}"
+                    title="${esc(member.cn)} — ${esc(agentLiveMetric(member, snap))}">
+              <span class="dot ${active ? "dot-live" : "dot-warn"}"></span>
+              <span>${member.name}</span>
+            </button>`;
+        }).join("")}
+
+        <div class="diorama-overlay-bottom">
+          <span class="diorama-chip">${esc(tm.mood)}</span>
         </div>
+      </div>
 
-        ${
-          ui.dispatchRole === "collector"
-            ? `<div>
-                <span class="field-label">2. 侦察热点领域</span>
-                <div class="pill-group">
-                  <button class="pill ${ui.dispatchCategory === "all" ? "active" : ""}" data-dispatch-cat="all">[ALL] 全部4类</button>
-                  ${Object.entries(CATEGORY_META)
-                    .map(
-                      ([k, m]) => `
-                    <button class="pill ${ui.dispatchCategory === k ? "active" : ""}" data-dispatch-cat="${k}">
-                      [${m.tag}] ${m.label}
-                    </button>`
-                    )
-                    .join("")}
-                </div>
-              </div>`
-            : ""
-        }
+      <!-- 4 Role Cards right below the Diorama -->
+      <div class="char-grid">
+        ${TEAM_AGENTS.map((member) => {
+          const active = ui.selectedAgentId === member.id;
+          return `
+            <button class="char-tile ${active ? "active" : ""}" data-select-agent="${member.id}">
+              <span class="monogram">${member.letter}</span>
+              <div>
+                <div class="char-tile-name">${esc(member.name)}</div>
+                <div class="char-tile-sub">${esc(member.cn)}</div>
+              </div>
+            </button>`;
+        }).join("")}
+      </div>
+    </section>
 
-        ${
-          (ui.dispatchRole === "supervisor" || ui.dispatchRole === "dev") && repos.length > 0
-            ? `<div>
-                <span class="field-label">2. 锁定项目仓库</span>
-                <select class="select" id="dispatch-repo-select">
-                  <option value="">-- 选择受监控仓库 --</option>
-                  ${repos
-                    .map(
-                      (r) => `<option value="${esc(r.path)}" ${ui.dispatchRepo === r.path ? "selected" : ""}>${esc(r.name)} (${esc(r.path)})</option>`
-                    )
-                    .join("")}
-                </select>
-              </div>`
-            : ""
-        }
-
-        <div class="form-grid">
-          <div>
-            <label class="field-label" for="inp-dispatch-title">任务代号</label>
-            <input id="inp-dispatch-title" class="input" value="${esc(ui.dispatchTitle)}" />
-          </div>
-          <div>
-            <label class="field-label" for="inp-dispatch-model">算力核心 (MODEL)</label>
-            <select id="inp-dispatch-model" class="select">
-              <option value="flash" ${ui.dispatchModel === "flash" ? "selected" : ""}>FLASH (高速侦察)</option>
-              <option value="pro" ${ui.dispatchModel === "pro" ? "selected" : ""}>PRO (深度开发/监工)</option>
-              <option value="flash_lite" ${ui.dispatchModel === "flash_lite" ? "selected" : ""}>FLASH_LITE (轻量)</option>
-            </select>
-          </div>
+    <!-- Bottom Quick Command Composer Card (exact reference rhythm) -->
+    <section class="panel stack">
+      <div class="panel-header" style="margin-bottom:0">
+        <div class="row">
+          <span style="color:var(--accent);font-weight:700">${esc(ag.name)}</span>
+          <span style="font-size:11.5px;color:var(--ink-muted)">· ${esc(ag.cn)}</span>
         </div>
-
-        <div>
-          <label class="field-label" for="inp-dispatch-prompt">任务指令 (已自动植入回写中控台协议)</label>
-          <textarea id="inp-dispatch-prompt" class="textarea" rows="4">${esc(ui.dispatchPrompt)}</textarea>
+        <div class="row">
+          <select id="inp-composer-model" class="select" style="width:auto;padding:4px 8px;font-size:11.5px">
+            <option value="flash" ${ui.composerModel === "flash" ? "selected" : ""}>Flash · 极速</option>
+            <option value="pro" ${ui.composerModel === "pro" ? "selected" : ""}>Pro · 深度</option>
+            <option value="flash_lite" ${ui.composerModel === "flash_lite" ? "selected" : ""}>Lite · 轻量</option>
+          </select>
+          <span class="badge badge-info">${esc(agentLiveMetric(ag, snap))}</span>
         </div>
+      </div>
 
-        <div class="row" style="justify-content:space-between">
-          <span class="item-meta" style="margin:0">&gt; 结果将自动同步回传中控台</span>
-          <button class="btn btn-primary" data-action="submit-dispatch" ${ui.busy ? "disabled" : ""}>
-            ▶ 立即出动 AGENT
+      <textarea id="inp-composer-prompt" class="textarea" rows="3"
+        placeholder="输入想派发给 ${esc(ag.name)} 的任务指令…">${esc(ui.composerPrompt)}</textarea>
+
+      <div class="row" style="justify-content:space-between">
+        <span style="font-size:11.5px;color:var(--ink-muted)">执行结果会自动回写中控台情报流 / 监工日志 / 看板</span>
+        <div class="row">
+          <button class="btn btn-xs" data-tab="${ag.targetTab}">进入专项面板 ↗</button>
+          <button class="btn btn-primary" data-action="submit-composer" ${ui.busy ? "disabled" : ""}>
+            派发给 ${esc(ag.name)} ↗
           </button>
         </div>
+      </div>
 
+      ${
+        ui.lastFallbackPrompt
+          ? `<div class="fallback-box">
+              <div class="row" style="justify-content:space-between;margin-bottom:6px">
+                <strong style="font-size:12px">已生成派发指令（全屏视图请一键复制，或从右侧面板直接派发）</strong>
+                <button class="btn btn-xs" data-action="copy-fallback">复制指令</button>
+              </div>
+              <div class="code-box" style="margin:0">${esc(ui.lastFallbackPrompt.prompt)}</div>
+            </div>`
+          : ""
+      }
+    </section>
+
+    <!-- Live Radar & Recent Dispatches -->
+    <section class="two-col">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title"><span class="square-dot"></span><span>实时活跃 Agent 雷达</span></div>
+          <span class="badge ${snap.meta?.liveApiConnected ? "badge-success" : "badge-muted"}">
+            ${snap.meta?.liveApiConnected ? `${convs.length} 会话` : "本地记录"}
+          </span>
+        </div>
         ${
-          ui.lastFallbackPrompt
-            ? `<div class="fallback-box">
-                <div class="row" style="justify-content:space-between;margin-bottom:6px">
-                  <strong style="font-size:12px">[!] 已生成派发指令（点击复制或从右侧面板直接启动）</strong>
-                  <button class="btn btn-xs" data-action="copy-fallback">复制指令</button>
-                </div>
-                <div class="code-box" style="margin:0">${esc(ui.lastFallbackPrompt.prompt)}</div>
+          convs.length > 0
+            ? `<div class="list" style="max-height:200px;overflow:auto">
+                ${convs
+                  .map((c) => {
+                    const running = c.runState === "RUN_STATE_RUNNING";
+                    return `
+                      <div class="item-card">
+                        <div class="item-head">
+                          <div class="item-title">${esc(c.title)}</div>
+                          <span class="badge ${running ? "badge-success" : ""}">${running ? "● 运行中" : "空闲"}</span>
+                        </div>
+                        <div class="item-meta"><span>${fmtTime(c.updateTime)}</span><span class="mono">#${esc(c.id.slice(0, 8))}</span></div>
+                      </div>`;
+                  })
+                  .join("")}
               </div>`
-            : ""
+            : `<div class="empty-state">暂无运行中会话 · 在上方派发指令即可拉起后台 Agent。</div>`
         }
       </div>
 
-      <!-- Right: Live Radar & Dispatch Log -->
-      <div class="stack">
-        <div class="panel">
-          <div class="panel-header">
-            <div class="panel-title">${PIXEL_ICONS.radar(16)}<span>活跃 AGENT 雷达 · RADAR</span></div>
-            <span class="badge ${snap.meta?.liveApiConnected ? "badge-success" : "badge-muted"}">
-              ${snap.meta?.liveApiConnected ? `${convs.length} NODES` : "LOCAL MODE"}
-            </span>
-          </div>
-          ${
-            convs.length > 0
-              ? `<div class="list" style="max-height:270px;overflow:auto">
-                  ${convs
-                    .map((c) => {
-                      const running = c.runState === "RUN_STATE_RUNNING";
-                      return `
-                        <div class="item-card">
-                          <div class="item-head">
-                            <div class="item-title">&gt; ${esc(c.title)}</div>
-                            <span class="badge ${running ? "badge-success" : "badge-muted"}">
-                              ${running ? "● RUN" : "IDLE"}
-                            </span>
-                          </div>
-                          <div class="item-meta">
-                            <span>${fmtTime(c.updateTime)}</span>
-                            <span class="mono">#${esc(c.id.slice(0, 8))}</span>
-                            ${(c.tags || []).map((t) => `<span class="badge badge-info">${esc(t)}</span>`).join("")}
-                          </div>
-                        </div>`;
-                    })
-                    .join("")}
-                </div>`
-              : `<div class="empty-state">
-                  ${
-                    snap.meta?.liveApiConnected
-                      ? "雷达静默 · 点击左侧派发首位 Agent。"
-                      : "未检测到直连环境变量时，派发记录会保存在下方出动日志中。"
-                  }
-                </div>`
-          }
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title"><span class="square-dot"></span><span>最近派发记录</span></div>
+          <span class="badge">${dispatches.length}</span>
         </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <div class="panel-title"><span>📜 出动台账 · DISPATCH LOG</span></div>
-            <span class="count-pill">${dispatches.length}</span>
-          </div>
-          ${
-            dispatches.length > 0
-              ? `<div class="list" style="max-height:210px;overflow:auto">
-                  ${dispatches
-                    .map(
-                      (d) => `
-                    <div class="item-card">
-                      <div class="item-head">
-                        <div class="item-title">${esc(d.title)}</div>
-                        <span class="badge badge-info">${esc(d.role.toUpperCase())} · ${esc(d.model)}</span>
-                      </div>
-                      <div class="item-meta">
-                        <span>${fmtTime(d.createdAt)}</span>
-                        ${d.conversationId ? `<span class="mono">#${esc(d.conversationId.slice(0, 8))}</span>` : ""}
-                      </div>
-                    </div>`
-                    )
-                    .join("")}
-                </div>`
-              : `<div class="empty-state">暂无出动记录 · 试试左侧一键派发热点或监工 Agent。</div>`
-          }
-        </div>
+        ${
+          dispatches.length > 0
+            ? `<div class="list" style="max-height:200px;overflow:auto">
+                ${dispatches
+                  .map(
+                    (d) => `
+                  <div class="item-card">
+                    <div class="item-head">
+                      <div class="item-title">${esc(d.title)}</div>
+                      <span class="badge badge-info">${esc(d.role)} · ${esc(d.model)}</span>
+                    </div>
+                    <div class="item-meta"><span>${fmtTime(d.createdAt)}</span></div>
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+            : `<div class="empty-state">暂无派发记录。</div>`
+        }
       </div>
-    </div>
+    </section>
+  `;
+}
+
+function renderRightInspector(snap) {
+  const ag = getSelectedAgent();
+  const metric = agentLiveMetric(ag, snap);
+  const running = (snap.kpis?.runningAgents || 0) > 0;
+
+  return `
+    <aside class="right-inspector">
+      <div class="row" style="justify-content:space-between;color:var(--ink-dim);font-size:12px">
+        <span>角色详情</span>
+        <span>↗</span>
+      </div>
+
+      <div class="inspector-monogram">${ag.letter}</div>
+
+      <div>
+        <div class="eyebrow">YOUR AI TEAM</div>
+        <div class="inspector-name">${esc(ag.name)}</div>
+        <div style="font-size:12.5px;color:var(--ink-dim);margin-bottom:8px">${esc(ag.cn)}</div>
+        <span class="badge ${running ? "badge-success" : "badge-info"}">${running ? "● 协作在线" : "就绪 · 可派发"}</span>
+      </div>
+
+      <div class="item-card" style="padding:8px 10px">
+        <div style="font-size:11px;color:var(--ink-muted)">当前工作量</div>
+        <div style="font-weight:700;margin-top:2px;color:var(--accent)">${esc(metric)}</div>
+      </div>
+
+      <div>
+        <div style="font-size:11.5px;color:var(--ink-muted);margin-bottom:5px">角色方向</div>
+        <div style="font-size:12.5px;color:var(--ink-dim);line-height:1.6">${esc(ag.direction)}</div>
+      </div>
+
+      <div class="stack" style="gap:7px">
+        <div style="font-size:11.5px;color:var(--ink-muted)">可以从这里开始</div>
+        ${ag.starters
+          .map(
+            (st, idx) => `
+          <button class="starter-btn" data-starter-idx="${idx}">
+            <span>${esc(st.label)}</span>
+            <span style="color:var(--ink-muted)">↗</span>
+          </button>`
+          )
+          .join("")}
+      </div>
+
+      <div style="margin-top:auto;padding-top:10px;border-top:var(--border-w) solid var(--border)" class="stack">
+        <button class="btn btn-primary" style="width:100%" data-action="quick-dispatch-inspector" ${ui.busy ? "disabled" : ""}>
+          立即派发 ${esc(ag.name)} ↗
+        </button>
+        <button class="btn" style="width:100%" data-tab="${ag.targetTab}">
+          打开对应专项面板
+        </button>
+      </div>
+    </aside>
   `;
 }
 
 function renderSupervisorTab(snap) {
   const repos = snap.repos || [];
   const reviews = snap.reviews || [];
-
   return `
     <div class="two-col">
-      <!-- Left: Monitored Git Repos -->
       <div class="panel stack">
         <div class="panel-header" style="margin-bottom:0">
-          <div class="panel-title">${PIXEL_ICONS.supervisor(18)}<span>受监控代码仓库 · GIT SCANNER</span></div>
-          <span class="count-pill">${repos.length} REPOS</span>
+          <div class="panel-title"><span class="square-dot"></span><span>受监控 Git 仓库（实时巡检）</span></div>
+          <span class="badge">${repos.length} 仓库</span>
         </div>
-
         <form id="form-add-repo" class="form-grid">
-          <input id="inp-repo-name" class="input" placeholder="仓库代号（可选）" />
-          <input id="inp-repo-path" class="input" placeholder="本地 Git 绝对路径，如 D:\\work\\app" required />
-          <button type="submit" class="btn btn-primary" ${ui.busy ? "disabled" : ""}>[+] 添加并扫描</button>
+          <input id="inp-repo-name" class="input" placeholder="仓库别名（可选）" />
+          <input id="inp-repo-path" class="input" placeholder="本地 Git 仓库路径，如 D:\\work\\app" required />
+          <button type="submit" class="btn btn-primary" ${ui.busy ? "disabled" : ""}>+ 添加并扫描</button>
         </form>
-
         ${
           repos.length > 0
             ? `<div class="list">
@@ -654,116 +720,92 @@ function renderSupervisorTab(snap) {
                       <div class="item-card">
                         <div class="item-head">
                           <div>
-                            <div class="item-title">[REPO] ${esc(r.name)}</div>
+                            <div class="item-title">${esc(r.name)}</div>
                             <div class="item-meta mono">${esc(r.path)}</div>
                           </div>
                           <div class="row">
-                            <span class="badge ${g.isGit ? "badge-info" : "badge-muted"}">BR:${esc(g.branch || "-")}</span>
+                            <span class="badge badge-info">🌿 ${esc(g.branch || "-")}</span>
                             <span class="badge ${(g.dirtyCount || 0) > 0 ? "badge-warn" : "badge-success"}">
-                              ${(g.dirtyCount || 0) > 0 ? `${g.dirtyCount} DIRTY` : "CLEAN"}
+                              ${(g.dirtyCount || 0) > 0 ? `${g.dirtyCount} 未提交` : "干净"}
                             </span>
                           </div>
                         </div>
-
                         ${
                           g.changedFiles?.length
-                            ? `<div class="code-box">${g.changedFiles
-                                .map((f) => `${esc(f.code.padEnd(2, " "))} ${esc(f.file)}`)
-                                .join("\n")}</div>`
+                            ? `<div class="code-box">${g.changedFiles.map((f) => `${esc(f.code.padEnd(2, " "))} ${esc(f.file)}`).join("\n")}</div>`
                             : ""
                         }
-
                         ${
                           g.recentCommits?.length
                             ? `<div class="item-body">
-                                <strong>RECENT COMMITS:</strong>
                                 ${g.recentCommits
                                   .slice(0, 3)
-                                  .map((c) => `<div><span class="mono" style="color:var(--px-accent)">${esc(c.hash)}</span> ${esc(c.subject)} <span style="color:var(--px-ink-muted)">(${esc(c.relTime)})</span></div>`)
+                                  .map((c) => `<div><span class="mono" style="color:var(--accent)">${esc(c.hash)}</span> ${esc(c.subject)} <span style="color:var(--ink-muted)">(${esc(c.relTime)})</span></div>`)
                                   .join("")}
                               </div>`
                             : ""
                         }
-
                         <div class="kanban-actions">
-                          <button class="btn btn-xs" data-scan-repo="${esc(r.id)}" ${ui.busy ? "disabled" : ""}>[↻] 扫 GIT</button>
-                          <button class="btn btn-xs btn-warn" data-supervise-repo="${esc(r.path)}" data-repo-name="${esc(r.name)}">[!] 派监工审查</button>
-                          <button class="btn btn-xs btn-danger" data-remove-repo="${esc(r.id)}">[X]</button>
-                          <span class="item-meta" style="margin:0 0 0 auto">SCAN ${fmtTime(r.lastScan)}</span>
+                          <button class="btn btn-xs" data-scan-repo="${esc(r.id)}" ${ui.busy ? "disabled" : ""}>刷新 Git</button>
+                          <button class="btn btn-xs btn-warn" data-supervise-repo="${esc(r.path)}" data-repo-name="${esc(r.name)}">派发监工审查</button>
+                          <button class="btn btn-xs btn-danger" data-remove-repo="${esc(r.id)}">移除</button>
                         </div>
                       </div>`;
                   })
                   .join("")}
               </div>`
-            : `<div class="empty-state">尚未锁定业务仓库 · 输入本地目录路径即可实时扫描分支、未提交改动并派发监工。</div>`
+            : `<div class="empty-state">尚未添加业务仓库。输入本地代码目录后即可一键扫描分支/未提交改动并派发监工。</div>`
         }
       </div>
 
-      <!-- Right: Supervisor Audit & Rejection Log -->
       <div class="panel stack">
         <div class="panel-header" style="margin-bottom:0">
-          <div class="panel-title">${PIXEL_ICONS.eye(16)}<span>监工审查 & 打回日志 · AUDIT</span></div>
-          <button class="btn btn-xs" data-action="toggle-manual-review">
-            ${ui.showManualReview ? "[-] 收起" : "[+] 手动录入"}
-          </button>
+          <div class="panel-title"><span class="square-dot"></span><span>监工审查 & 打回日志</span></div>
+          <button class="btn btn-xs" data-action="toggle-manual-review">${ui.showManualReview ? "收起" : "+ 手动录入"}</button>
         </div>
-
         ${
           ui.showManualReview
             ? `<form id="form-manual-review" class="item-card stack" style="gap:8px">
                 <div class="form-grid">
                   <input id="rev-agent" class="input" placeholder="被审 Agent / 模块名" required />
                   <select id="rev-status" class="select">
-                    <option value="pass">[OK] PASS 通过</option>
-                    <option value="reject">[!] REJECT 打回修复</option>
-                    <option value="warn">[?] WARN 警告</option>
+                    <option value="pass">通过 (pass)</option>
+                    <option value="reject">打回修复 (reject)</option>
+                    <option value="warn">风险预警 (warn)</option>
                   </select>
                 </div>
                 <div class="form-grid">
                   <input id="rev-branch" class="input" placeholder="分支名（可选）" />
-                  <input id="rev-test" class="input" placeholder="测试结果，如 32/32 PASS" />
+                  <input id="rev-test" class="input" placeholder="测试结果，如 32/32 passed" />
                 </div>
                 <textarea id="rev-summary" class="textarea" placeholder="审查核心结论" required></textarea>
-                <input id="rev-issues" class="input" placeholder="问题清单（分号 ; 分隔，可选）" />
-                <div class="row" style="justify-content:flex-end">
-                  <button type="submit" class="btn btn-primary btn-xs">[SAVE] 写入日志</button>
-                </div>
+                <input id="rev-issues" class="input" placeholder="阻塞问题清单（分号 ; 分隔，可选）" />
+                <div class="row" style="justify-content:flex-end"><button type="submit" class="btn btn-primary btn-xs">保存记录</button></div>
               </form>`
             : ""
         }
-
         ${
           reviews.length > 0
-            ? `<div class="list" style="max-height:460px;overflow:auto">
+            ? `<div class="list" style="max-height:480px;overflow:auto">
                 ${reviews
                   .map((rv) => {
-                    const badgeCls =
-                      rv.status === "pass"
-                        ? "badge-success"
-                        : rv.status === "reject"
-                        ? "badge-danger"
-                        : "badge-warn";
-                    const label =
-                      rv.status === "pass"
-                        ? "PASS 通过"
-                        : rv.status === "reject"
-                        ? "REJECT 打回"
-                        : "WARN 警告";
+                    const badgeCls = rv.status === "pass" ? "badge-success" : rv.status === "reject" ? "badge-danger" : "badge-warn";
+                    const label = rv.status === "pass" ? "PASS 通过" : rv.status === "reject" ? "REJECT 打回" : "WARN 警告";
                     return `
                       <div class="item-card">
                         <div class="item-head">
-                          <div class="item-title">&gt; ${esc(rv.agentName)}</div>
+                          <div class="item-title">${esc(rv.agentName)}</div>
                           <span class="badge ${badgeCls}">${label}</span>
                         </div>
                         <div class="item-meta">
-                          <span>TEST: ${esc(rv.testSummary || "-")}</span>
-                          ${rv.branch ? `<span class="mono">BR:${esc(rv.branch)}</span>` : ""}
+                          <span>测试: ${esc(rv.testSummary || "-")}</span>
+                          ${rv.branch ? `<span class="mono">🌿 ${esc(rv.branch)}</span>` : ""}
                           <span>${fmtTime(rv.createdAt)}</span>
                         </div>
                         <div class="item-body">${esc(rv.summary)}</div>
                         ${
                           rv.issues?.length
-                            ? `<ul style="margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--px-red)">
+                            ? `<ul style="margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--red)">
                                 ${rv.issues.map((iss) => `<li>${esc(iss)}</li>`).join("")}
                               </ul>`
                             : ""
@@ -772,7 +814,7 @@ function renderSupervisorTab(snap) {
                   })
                   .join("")}
               </div>`
-            : `<div class="empty-state">暂无监工审查记录 · 派发监工或打回看板任务后自动记录于此。</div>`
+            : `<div class="empty-state">暂无审查记录。</div>`
         }
       </div>
     </div>
@@ -782,44 +824,34 @@ function renderSupervisorTab(snap) {
 function renderKanbanTab(snap) {
   const tasks = snap.tasks || [];
   const repos = snap.repos || [];
-
   return `
     <div class="stack">
       <div class="panel">
-        <div class="panel-header" style="margin-bottom:${ui.showNewTask ? "10px" : "0"};padding-bottom:${ui.showNewTask ? "8px" : "0"};border-bottom:${ui.showNewTask ? "2px dashed var(--px-border-soft)" : "none"}">
-          <div class="panel-title">${PIXEL_ICONS.quest(16)}<span>RPG 任务流转看板 · QUEST BOARD</span></div>
-          <button class="btn btn-primary btn-xs" data-action="toggle-new-task">
-            ${ui.showNewTask ? "[-] 收起" : "[+] 发布新任务"}
-          </button>
+        <div class="panel-header" style="margin-bottom:${ui.showNewTask ? "10px" : "0"}">
+          <div class="panel-title"><span class="square-dot"></span><span>任务流转看板（待分配 → 开发中 → 监工验收 → 已完成）</span></div>
+          <button class="btn btn-primary btn-xs" data-action="toggle-new-task">${ui.showNewTask ? "收起" : "+ 新建任务"}</button>
         </div>
-
         ${
           ui.showNewTask
-            ? `<form id="form-new-task" class="stack" style="gap:8px">
+            ? `<form id="form-new-task" class="stack" style="gap:8px;padding-top:8px;border-top:var(--border-w) solid var(--border)">
                 <div class="form-grid">
-                  <input id="task-title" class="input" placeholder="任务标题（如：重构登录鉴权接口）" required />
-                  <input id="task-assignee" class="input" placeholder="指派 Agent" value="开发 Agent" />
+                  <input id="task-title" class="input" placeholder="任务标题" required />
+                  <input id="task-assignee" class="input" placeholder="指派 Agent" value="Frontend" />
                   <select id="task-priority" class="select">
-                    <option value="P0">P0 · BOSS级紧急</option>
-                    <option value="P1" selected>P1 · 主线高优</option>
-                    <option value="P2">P2 · 支线普通</option>
+                    <option value="P0">P0 · 紧急</option>
+                    <option value="P1" selected>P1 · 高优</option>
+                    <option value="P2">P2 · 普通</option>
                   </select>
                   <select id="task-role" class="select">
-                    <option value="dev">开发突击</option>
+                    <option value="dev">开发执行</option>
                     <option value="supervisor">监工验收</option>
-                    <option value="collector">情报侦察</option>
+                    <option value="collector">热点收集</option>
                   </select>
                 </div>
-                <div class="form-grid">
-                  <input id="task-repo" class="input" list="repo-datalist" placeholder="关联本地仓库路径（可选）" />
-                  <datalist id="repo-datalist">
-                    ${repos.map((r) => `<option value="${esc(r.path)}">${esc(r.name)}</option>`).join("")}
-                  </datalist>
-                </div>
-                <textarea id="task-desc" class="textarea" placeholder="任务目标与监工验收标准…"></textarea>
-                <div class="row" style="justify-content:flex-end">
-                  <button type="submit" class="btn btn-primary btn-xs">[OK] 创建任务卡</button>
-                </div>
+                <input id="task-repo" class="input" list="repo-datalist" placeholder="关联本地仓库路径（可选）" />
+                <datalist id="repo-datalist">${repos.map((r) => `<option value="${esc(r.path)}">${esc(r.name)}</option>`).join("")}</datalist>
+                <textarea id="task-desc" class="textarea" placeholder="具体要求与验收标准…"></textarea>
+                <div class="row" style="justify-content:flex-end"><button type="submit" class="btn btn-primary btn-xs">创建任务卡</button></div>
               </form>`
             : ""
         }
@@ -831,19 +863,14 @@ function renderKanbanTab(snap) {
           return `
             <div class="kanban-col">
               <div class="kanban-col-head">
-                <span>[${col.code}] ${col.label}</span>
-                <span class="count-pill">${colTasks.length}</span>
+                <span>${col.label}</span>
+                <span class="badge">${colTasks.length}</span>
               </div>
               ${
                 colTasks.length > 0
                   ? colTasks
                       .map((t) => {
-                        const prioCls =
-                          t.priority === "P0"
-                            ? "badge-danger"
-                            : t.priority === "P1"
-                            ? "badge-warn"
-                            : "badge-info";
+                        const prioCls = t.priority === "P0" ? "badge-danger" : t.priority === "P1" ? "badge-warn" : "badge-info";
                         const isRejecting = ui.rejectingTaskId === t.id;
                         return `
                           <div class="kanban-card">
@@ -851,13 +878,8 @@ function renderKanbanTab(snap) {
                               <div class="item-title">${esc(t.title)}</div>
                               <span class="badge ${prioCls}">${esc(t.priority || "P1")}</span>
                             </div>
-                            <div class="item-meta">
-                              <span>@ ${esc(t.assignee || "未指派")}</span>
-                              <span>${fmtTime(t.updatedAt)}</span>
-                            </div>
+                            <div class="item-meta"><span>@ ${esc(t.assignee || "未指派")}</span><span>${fmtTime(t.updatedAt)}</span></div>
                             ${t.description ? `<div class="item-body">${esc(t.description)}</div>` : ""}
-                            ${t.repoPath ? `<div class="item-meta mono" style="margin-top:4px">DIR:${esc(t.repoPath)}</div>` : ""}
-
                             ${
                               isRejecting
                                 ? `<div style="margin-top:8px" class="stack">
@@ -868,36 +890,17 @@ function renderKanbanTab(snap) {
                                     </div>
                                   </div>`
                                 : `<div class="kanban-actions">
-                                    ${
-                                      col.key === "todo"
-                                        ? `<button class="btn btn-xs btn-primary" data-dispatch-task="${esc(t.id)}" data-dispatch-kind="dev">▶ 派开发</button>
-                                           <button class="btn btn-xs" data-move-task="${esc(t.id)}" data-to="in_progress">→</button>`
-                                        : ""
-                                    }
-                                    ${
-                                      col.key === "in_progress"
-                                        ? `<button class="btn btn-xs btn-warn" data-dispatch-task="${esc(t.id)}" data-dispatch-kind="supervisor">! 叫监工</button>
-                                           <button class="btn btn-xs" data-move-task="${esc(t.id)}" data-to="review">→</button>`
-                                        : ""
-                                    }
-                                    ${
-                                      col.key === "review"
-                                        ? `<button class="btn btn-xs btn-success" data-move-task="${esc(t.id)}" data-to="done">✓ 通过</button>
-                                           <button class="btn btn-xs btn-danger" data-start-reject="${esc(t.id)}">↩ 打回</button>`
-                                        : ""
-                                    }
-                                    ${
-                                      col.key === "done"
-                                        ? `<button class="btn btn-xs" data-move-task="${esc(t.id)}" data-to="in_progress">↩ 重开</button>`
-                                        : ""
-                                    }
-                                    <button class="btn btn-xs" style="margin-left:auto" data-del-task="${esc(t.id)}" title="删除">X</button>
+                                    ${col.key === "todo" ? `<button class="btn btn-xs btn-primary" data-dispatch-task="${esc(t.id)}" data-dispatch-kind="dev">派开发</button><button class="btn btn-xs" data-move-task="${esc(t.id)}" data-to="in_progress">→</button>` : ""}
+                                    ${col.key === "in_progress" ? `<button class="btn btn-xs btn-warn" data-dispatch-task="${esc(t.id)}" data-dispatch-kind="supervisor">叫监工</button><button class="btn btn-xs" data-move-task="${esc(t.id)}" data-to="review">→</button>` : ""}
+                                    ${col.key === "review" ? `<button class="btn btn-xs btn-success" data-move-task="${esc(t.id)}" data-to="done">通过</button><button class="btn btn-xs btn-danger" data-start-reject="${esc(t.id)}">打回</button>` : ""}
+                                    ${col.key === "done" ? `<button class="btn btn-xs" data-move-task="${esc(t.id)}" data-to="in_progress">重开</button>` : ""}
+                                    <button class="btn btn-xs" style="margin-left:auto" data-del-task="${esc(t.id)}">✕</button>
                                   </div>`
                             }
                           </div>`;
                       })
                       .join("")
-                  : `<div class="empty-state" style="padding:14px 8px">EMPTY</div>`
+                  : `<div class="empty-state" style="padding:14px 6px">空</div>`
               }
             </div>`;
         }).join("")}
@@ -908,42 +911,28 @@ function renderKanbanTab(snap) {
 
 function renderIntelTab(snap) {
   const allIntel = snap.intel || [];
-  const filtered =
-    ui.intelFilter === "all"
-      ? allIntel
-      : allIntel.filter((i) => i.category === ui.intelFilter);
+  const filtered = ui.intelFilter === "all" ? allIntel : allIntel.filter((i) => i.category === ui.intelFilter);
   const sources = snap.sources || [];
   const schedules = snap.schedules || [];
 
   return `
     <div class="two-col">
-      <!-- Left: Live Business Intel Feed -->
       <div class="panel stack">
         <div class="panel-header" style="margin-bottom:0">
-          <div class="panel-title">${PIXEL_ICONS.flame(16)}<span>即时热点情报流 · INTEL FEED</span></div>
+          <div class="panel-title"><span class="square-dot"></span><span>全领域即时热点情报流</span></div>
           <div class="row">
-            <button class="btn btn-xs btn-primary" data-action="refresh-feeds" ${ui.busy ? "disabled" : ""}>
-              [⚡] 实时抓取
-            </button>
-            <button class="btn btn-xs btn-warn" data-action="dispatch-intel-agent">
-              [▶] 派收集 Agent
-            </button>
-            <button class="btn btn-xs" data-action="toggle-add-intel">
-              ${ui.showAddIntel ? "[-]" : "[+] 录入"}
-            </button>
+            <button class="btn btn-xs btn-primary" data-action="refresh-feeds" ${ui.busy ? "disabled" : ""}>⚡ 实时抓取</button>
+            <button class="btn btn-xs btn-warn" data-action="dispatch-intel-agent">派收集 Agent</button>
+            <button class="btn btn-xs" data-action="toggle-add-intel">${ui.showAddIntel ? "收起" : "+ 录入"}</button>
           </div>
         </div>
 
         <div class="pill-group">
-          <button class="pill ${ui.intelFilter === "all" ? "active" : ""}" data-intel-filter="all">
-            ALL (${allIntel.length})
-          </button>
+          <button class="pill ${ui.intelFilter === "all" ? "active" : ""}" data-intel-filter="all">全部 (${allIntel.length})</button>
           ${Object.entries(CATEGORY_META)
             .map(([k, m]) => {
               const cnt = allIntel.filter((i) => i.category === k).length;
-              return `<button class="pill ${ui.intelFilter === k ? "active" : ""}" data-intel-filter="${k}">
-                [${m.tag}] ${m.label} (${cnt})
-              </button>`;
+              return `<button class="pill ${ui.intelFilter === k ? "active" : ""}" data-intel-filter="${k}">${m.label} (${cnt})</button>`;
             })
             .join("")}
         </div>
@@ -953,32 +942,22 @@ function renderIntelTab(snap) {
             ? `<form id="form-add-intel" class="item-card stack" style="gap:8px">
                 <div class="form-grid">
                   <input id="intel-title" class="input" placeholder="情报标题" required />
-                  <select id="intel-cat" class="select">
-                    ${Object.entries(CATEGORY_META)
-                      .map(([k, m]) => `<option value="${k}">[${m.tag}] ${m.label}</option>`)
-                      .join("")}
-                  </select>
-                  <select id="intel-urg" class="select">
-                    <option value="hot">★ 高热/异动</option>
-                    <option value="watch" selected>▲ 重点关注</option>
-                    <option value="normal">■ 常规追踪</option>
-                  </select>
+                  <select id="intel-cat" class="select">${Object.entries(CATEGORY_META).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join("")}</select>
+                  <select id="intel-urg" class="select"><option value="hot">高热异动</option><option value="watch" selected>重点关注</option><option value="normal">常规追踪</option></select>
                 </div>
                 <div class="form-grid">
-                  <input id="intel-source" class="input" placeholder="来源名称" />
-                  <input id="intel-url" class="input" placeholder="原文链接（可选）" />
+                  <input id="intel-source" class="input" placeholder="来源" />
+                  <input id="intel-url" class="input" placeholder="链接（可选）" />
                 </div>
-                <textarea id="intel-summary" class="textarea" placeholder="核心摘要与业务影响…"></textarea>
-                <div class="row" style="justify-content:flex-end">
-                  <button type="submit" class="btn btn-primary btn-xs">[PUSH] 发布情报</button>
-                </div>
+                <textarea id="intel-summary" class="textarea" placeholder="核心摘要…"></textarea>
+                <div class="row" style="justify-content:flex-end"><button type="submit" class="btn btn-primary btn-xs">发布</button></div>
               </form>`
             : ""
         }
 
         ${
           filtered.length > 0
-            ? `<div class="list" style="max-height:490px;overflow:auto">
+            ? `<div class="list" style="max-height:500px;overflow:auto">
                 ${filtered
                   .map((item) => {
                     const cat = CATEGORY_META[item.category] || CATEGORY_META.ai_tech;
@@ -987,20 +966,16 @@ function renderIntelTab(snap) {
                       <div class="item-card">
                         <div class="item-head">
                           <div class="item-title">
-                            ${
-                              item.url
-                                ? `<button class="link-btn" data-open-url="${esc(item.url)}">&gt; ${esc(item.title)}</button>`
-                                : `&gt; ${esc(item.title)}`
-                            }
+                            ${item.url ? `<button class="link-btn" data-open-url="${esc(item.url)}">${esc(item.title)}</button>` : esc(item.title)}
                           </div>
                           <div class="row" style="flex-shrink:0">
                             <span class="badge ${urg.cls}">${urg.label}</span>
-                            <button class="btn btn-xs" data-del-intel="${esc(item.id)}" title="删除">X</button>
+                            <button class="btn btn-xs" data-del-intel="${esc(item.id)}">✕</button>
                           </div>
                         </div>
                         <div class="item-meta">
-                          <span class="badge ${cat.cls}">[${cat.tag}] ${cat.label}</span>
-                          <span>SRC: ${esc(item.source || "-")}</span>
+                          <span class="badge ${cat.cls}">${cat.label}</span>
+                          <span>${esc(item.source || "-")}</span>
                           <span>${fmtTime(item.createdAt)}</span>
                         </div>
                         ${item.summary ? `<div class="item-body">${esc(item.summary)}</div>` : ""}
@@ -1008,40 +983,27 @@ function renderIntelTab(snap) {
                   })
                   .join("")}
               </div>`
-            : `<div class="empty-state">
-                当前频道无数据 · 点击 <strong>[⚡ 实时抓取]</strong> 拉取 HN/GitHub/RSS，或点击 <strong>[▶ 派收集 Agent]</strong> 全网深度扫描！
-              </div>`
+            : `<div class="empty-state">当前分类暂无情报，点击「⚡ 实时抓取」拉取最新源。</div>`
         }
       </div>
 
-      <!-- Right: Sources & Scheduled Cron Automations -->
       <div class="stack">
         <div class="panel stack" style="gap:8px">
           <div class="panel-header" style="margin-bottom:0">
-            <div class="panel-title"><span>📡 情报源开关 · SOURCES</span></div>
-            <button class="btn btn-xs" data-action="toggle-add-source">
-              ${ui.showAddSource ? "[-]" : "[+] 添加 RSS"}
-            </button>
+            <div class="panel-title"><span class="square-dot"></span><span>情报源开关 & RSS</span></div>
+            <button class="btn btn-xs" data-action="toggle-add-source">${ui.showAddSource ? "收起" : "+ 添加源"}</button>
           </div>
-
           ${
             ui.showAddSource
               ? `<form id="form-add-source" class="item-card stack" style="gap:6px">
-                  <input id="src-name" class="input" placeholder="情报源名称" required />
-                  <select id="src-cat" class="select">
-                    ${Object.entries(CATEGORY_META)
-                      .map(([k, m]) => `<option value="${k}">[${m.tag}] ${m.label}</option>`)
-                      .join("")}
-                  </select>
+                  <input id="src-name" class="input" placeholder="名称" required />
+                  <select id="src-cat" class="select">${Object.entries(CATEGORY_META).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join("")}</select>
                   <input id="src-url" class="input" type="url" placeholder="https://example.com/rss.xml" required />
-                  <div class="row" style="justify-content:flex-end">
-                    <button type="submit" class="btn btn-primary btn-xs">[SAVE] 保存</button>
-                  </div>
+                  <div class="row" style="justify-content:flex-end"><button type="submit" class="btn btn-primary btn-xs">保存</button></div>
                 </form>`
               : ""
           }
-
-          <div class="list" style="max-height:225px;overflow:auto">
+          <div class="list" style="max-height:220px;overflow:auto">
             ${sources
               .map((s) => {
                 const cat = CATEGORY_META[s.category] || CATEGORY_META.ai_tech;
@@ -1050,16 +1012,11 @@ function renderIntelTab(snap) {
                     <div class="item-head">
                       <div>
                         <div class="item-title" style="font-size:12px">${esc(s.name)}</div>
-                        <div class="item-meta">
-                          <span class="badge ${cat.cls}">${cat.tag}</span>
-                          <span>${s.lastFetchedAt ? `SYNC ${fmtTime(s.lastFetchedAt)}` : "NEW"}</span>
-                        </div>
+                        <div class="item-meta"><span class="badge ${cat.cls}">${cat.tag}</span><span>${s.lastFetchedAt ? fmtTime(s.lastFetchedAt) : "未抓取"}</span></div>
                       </div>
                       <div class="row">
-                        <button class="btn btn-xs ${s.enabled ? "btn-success" : ""}" data-toggle-source="${esc(s.id)}">
-                          ${s.enabled ? "ON" : "OFF"}
-                        </button>
-                        <button class="btn btn-xs" data-del-source="${esc(s.id)}">X</button>
+                        <button class="btn btn-xs ${s.enabled ? "btn-success" : ""}" data-toggle-source="${esc(s.id)}">${s.enabled ? "开启" : "暂停"}</button>
+                        <button class="btn btn-xs" data-del-source="${esc(s.id)}">✕</button>
                       </div>
                     </div>
                   </div>`;
@@ -1070,12 +1027,9 @@ function renderIntelTab(snap) {
 
         <div class="panel stack" style="gap:8px">
           <div class="panel-header" style="margin-bottom:0">
-            <div class="panel-title">${PIXEL_ICONS.clock(15)}<span>后台定时调度 · CRON</span></div>
-            <button class="btn btn-xs btn-primary" data-action="toggle-add-schedule">
-              ${ui.showAddSchedule ? "[-]" : "[+] 新建定时"}
-            </button>
+            <div class="panel-title"><span class="square-dot"></span><span>后台定时调度（Cron）</span></div>
+            <button class="btn btn-xs btn-primary" data-action="toggle-add-schedule">${ui.showAddSchedule ? "收起" : "+ 新建定时"}</button>
           </div>
-
           ${
             ui.showAddSchedule
               ? `<form id="form-add-schedule" class="item-card stack" style="gap:7px">
@@ -1085,22 +1039,18 @@ function renderIntelTab(snap) {
                     <button type="button" class="pill" data-sched-preset="sup2h">2h 监工巡检</button>
                   </div>
                   <div class="form-grid">
-                    <input id="sched-slug" class="input" placeholder="ID: hot-intel-30m" required />
-                    <input id="sched-name" class="input" placeholder="任务名称" required />
+                    <input id="sched-slug" class="input" placeholder="英文 ID: hot-intel-30m" required />
+                    <input id="sched-name" class="input" placeholder="展示名称" required />
                   </div>
                   <input id="sched-cron" class="input mono" placeholder="*/30 * * * *" required />
                   <textarea id="sched-prompt" class="textarea" placeholder="定时触发指令…" required></textarea>
-                  <div class="row" style="justify-content:space-between">
-                    <span class="item-meta" style="margin:0">生成后在左侧 Scheduled Tasks 启用</span>
-                    <button type="submit" class="btn btn-primary btn-xs">[CREATE]</button>
-                  </div>
+                  <div class="row" style="justify-content:flex-end"><button type="submit" class="btn btn-primary btn-xs">生成定时任务</button></div>
                 </form>`
               : ""
           }
-
           ${
             schedules.length > 0
-              ? `<div class="list" style="max-height:200px;overflow:auto">
+              ? `<div class="list" style="max-height:190px;overflow:auto">
                   ${schedules
                     .map(
                       (sc) => `
@@ -1114,7 +1064,7 @@ function renderIntelTab(snap) {
                     )
                     .join("")}
                 </div>`
-              : `<div class="empty-state" style="padding:14px 8px">NO CRON JOBS · 点右上角 [+] 生成定时热点/监工任务。</div>`
+              : `<div class="empty-state" style="padding:14px 8px">暂无定时调度 · 点击「+ 新建定时」一键生成 Cron 配置。</div>`
           }
         </div>
       </div>
@@ -1126,22 +1076,45 @@ function render() {
   const root = document.getElementById("root");
   if (!root) return;
   if (!ui.snapshot) {
-    root.innerHTML = `<div class="loading-screen"><div class="radar-spinner"></div><div class="loading-text">BOOTING 8-BIT AGENT HQ…</div></div>`;
+    root.innerHTML = `<div class="loading-screen"><div class="spinner"></div><div>正在连接 FOX STUDIO · AI Office…</div></div>`;
     return;
   }
 
-  let bodyHtml = "";
-  if (ui.activeTab === "radar") bodyHtml = renderRadarTab(ui.snapshot);
-  else if (ui.activeTab === "supervisor") bodyHtml = renderSupervisorTab(ui.snapshot);
-  else if (ui.activeTab === "kanban") bodyHtml = renderKanbanTab(ui.snapshot);
-  else if (ui.activeTab === "intel") bodyHtml = renderIntelTab(ui.snapshot);
+  const tm = getThemeMeta();
+  const isOffice = ui.activeTab === "radar";
+
+  let mainBody = "";
+  if (isOffice) mainBody = renderOfficeView(ui.snapshot);
+  else if (ui.activeTab === "supervisor") mainBody = renderSupervisorTab(ui.snapshot);
+  else if (ui.activeTab === "kanban") mainBody = renderKanbanTab(ui.snapshot);
+  else if (ui.activeTab === "intel") mainBody = renderIntelTab(ui.snapshot);
 
   root.innerHTML = `
-    ${renderHeader(ui.snapshot)}
-    ${renderPixelStage(ui.snapshot)}
-    ${renderKpis(ui.snapshot)}
-    ${renderNav(ui.snapshot)}
-    <main>${bodyHtml}</main>
+    <div class="studio-layout ${isOffice ? "" : "no-right"}">
+      ${renderLeftRail(ui.snapshot)}
+      <main class="center-stage">
+        <header class="editorial-head">
+          <div>
+            <div class="eyebrow">${esc(tm.eyebrow)}</div>
+            <h1 class="hero-title">${esc(tm.title)}</h1>
+            <div class="hero-sub">${esc(tm.subtitle)}</div>
+          </div>
+          <div class="header-tools">
+            <button class="btn ${ui.showThemePicker ? "btn-primary" : ""}" data-action="toggle-themes">
+              ✦ 皮肤切换 (${esc(tm.name)})
+            </button>
+            <button class="btn ${ui.autoRefresh ? "btn-success" : ""}" data-action="toggle-auto">
+              ${ui.autoRefresh ? "● 10s 轮询" : "○ 轮询"}
+            </button>
+            <button class="btn" data-action="refresh" ${ui.busy ? "disabled" : ""}>↻ 刷新</button>
+          </div>
+        </header>
+
+        ${ui.showThemePicker ? renderThemePicker() : ""}
+        ${mainBody}
+      </main>
+      ${isOffice ? renderRightInspector(ui.snapshot) : ""}
+    </div>
   `;
   bindEvents();
 }
@@ -1154,54 +1127,71 @@ function bindEvents() {
     });
   });
 
-  document.querySelector('[data-action="refresh"]')?.addEventListener("click", () => {
-    callTool("app_refresh_state").then(() => toast("SYNC COMPLETE", "success"));
-  });
-  document.querySelector('[data-action="toggle-auto"]')?.addEventListener("click", toggleAutoRefresh);
-
-  document.querySelectorAll("[data-dispatch-role]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      ui.dispatchRole = btn.getAttribute("data-dispatch-role");
-      initDefaultPreset();
-      render();
+  document.querySelectorAll("[data-select-agent]").forEach((el) => {
+    el.addEventListener("click", () => {
+      ui.activeTab = "radar";
+      selectAgent(el.getAttribute("data-select-agent"));
     });
   });
 
-  document.querySelectorAll("[data-dispatch-cat]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      ui.dispatchCategory = btn.getAttribute("data-dispatch-cat");
-      initDefaultPreset();
-      render();
-    });
-  });
-
-  document.getElementById("dispatch-repo-select")?.addEventListener("change", (e) => {
-    ui.dispatchRepo = e.target.value;
-    initDefaultPreset();
+  document.querySelector('[data-action="toggle-themes"]')?.addEventListener("click", () => {
+    ui.showThemePicker = !ui.showThemePicker;
     render();
   });
 
-  document.getElementById("inp-dispatch-title")?.addEventListener("input", (e) => {
-    ui.dispatchTitle = e.target.value;
-  });
-  document.getElementById("inp-dispatch-model")?.addEventListener("change", (e) => {
-    ui.dispatchModel = e.target.value;
-  });
-  document.getElementById("inp-dispatch-prompt")?.addEventListener("input", (e) => {
-    ui.dispatchPrompt = e.target.value;
+  document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+    btn.addEventListener("click", () => switchStudioTheme(btn.getAttribute("data-set-theme")));
   });
 
-  document.querySelector('[data-action="submit-dispatch"]')?.addEventListener("click", () => {
-    if (!ui.dispatchTitle.trim() || !ui.dispatchPrompt.trim()) {
-      toast("请填写任务代号和派发指令", "warn");
+  document.querySelector('[data-action="refresh"]')?.addEventListener("click", () => {
+    callTool("app_refresh_state").then(() => toast("中控台数据已同步", "success"));
+  });
+
+  document.querySelector('[data-action="toggle-auto"]')?.addEventListener("click", toggleAutoRefresh);
+
+  document.getElementById("inp-composer-model")?.addEventListener("change", (e) => {
+    ui.composerModel = e.target.value;
+  });
+
+  document.getElementById("inp-composer-prompt")?.addEventListener("input", (e) => {
+    ui.composerPrompt = e.target.value;
+  });
+
+  document.querySelector('[data-action="submit-composer"]')?.addEventListener("click", () => {
+    const ag = getSelectedAgent();
+    if (!ui.composerPrompt.trim()) {
+      toast("请填写派发指令", "warn");
       return;
     }
     dispatchAgent({
-      title: ui.dispatchTitle.trim(),
-      role: ui.dispatchRole,
-      model: ui.dispatchModel,
-      prompt: ui.dispatchPrompt.trim(),
-      tags: ui.dispatchRole === "collector" ? [ui.dispatchCategory] : [],
+      title: `${ag.name} · ${ag.cn}`,
+      role: ag.role,
+      model: ui.composerModel,
+      prompt: ui.composerPrompt.trim(),
+      tags: [ag.id],
+    });
+  });
+
+  document.querySelectorAll("[data-starter-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const ag = getSelectedAgent();
+      const idx = Number(btn.getAttribute("data-starter-idx"));
+      const st = ag.starters[idx];
+      if (!st) return;
+      ui.composerPrompt = st.prompt;
+      render();
+      toast(`已填入「${st.label}」指令，点下方按钮即可派发`, "info");
+    });
+  });
+
+  document.querySelector('[data-action="quick-dispatch-inspector"]')?.addEventListener("click", () => {
+    const ag = getSelectedAgent();
+    dispatchAgent({
+      title: `${ag.name} · ${ag.cn}`,
+      role: ag.role,
+      model: ui.composerModel,
+      prompt: (ui.composerPrompt || ag.starters[0].prompt).trim(),
+      tags: [ag.id],
     });
   });
 
@@ -1209,25 +1199,26 @@ function bindEvents() {
     if (!ui.lastFallbackPrompt?.prompt) return;
     try {
       await navigator.clipboard.writeText(ui.lastFallbackPrompt.prompt);
-      toast("指令已复制到剪贴板", "success");
+      toast("已复制派发指令", "success");
     } catch {
-      toast("请手动选中上方指令复制", "warn");
+      toast("请手动选中复制", "warn");
     }
   });
 
+  // Supervisor
   document.getElementById("form-add-repo")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = document.getElementById("inp-repo-name").value.trim();
     const repoPath = document.getElementById("inp-repo-path").value.trim();
     if (!repoPath) return;
     const ok = await callTool("app_add_repo", { name: name || undefined, repoPath });
-    if (ok) toast("GIT 仓库已入库并完成扫描", "success");
+    if (ok) toast("仓库已添加并完成 Git 扫描", "success");
   });
 
   document.querySelectorAll("[data-scan-repo]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const ok = await callTool("app_scan_git", { repoId: btn.getAttribute("data-scan-repo") });
-      if (ok) toast("GIT 状态已刷新", "success");
+      if (ok) toast("Git 状态已刷新", "success");
     });
   });
 
@@ -1241,12 +1232,11 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       const repoPath = btn.getAttribute("data-supervise-repo");
       const repoName = btn.getAttribute("data-repo-name");
-      const preset = defaultDispatchPreset("supervisor", "all", repoPath);
       dispatchAgent({
         title: `监工审查 · ${repoName}`,
         role: "supervisor",
         model: "pro",
-        prompt: preset.prompt,
+        prompt: `你是「开发监工 Agent」。请检查仓库 ${repoPath} 的 git status、git diff 和近期提交，运行核心测试，然后调用 record_supervisor_review 将审查结论写入中控台。`,
         tags: ["supervisor", repoName],
       });
     });
@@ -1271,11 +1261,12 @@ function bindEvents() {
     });
     if (ok) {
       ui.showManualReview = false;
-      toast("监工审查日志已存档", "success");
+      toast("已写入监工审查日志", "success");
       render();
     }
   });
 
+  // Kanban
   document.querySelector('[data-action="toggle-new-task"]')?.addEventListener("click", () => {
     ui.showNewTask = !ui.showNewTask;
     render();
@@ -1285,7 +1276,7 @@ function bindEvents() {
     e.preventDefault();
     const ok = await callTool("upsert_task", {
       title: document.getElementById("task-title").value.trim(),
-      assignee: document.getElementById("task-assignee").value.trim() || "开发 Agent",
+      assignee: document.getElementById("task-assignee").value.trim() || "Frontend",
       priority: document.getElementById("task-priority").value,
       role: document.getElementById("task-role").value,
       repoPath: document.getElementById("task-repo").value.trim() || undefined,
@@ -1294,17 +1285,14 @@ function bindEvents() {
     });
     if (ok) {
       ui.showNewTask = false;
-      toast("任务卡已发布", "success");
+      toast("任务卡已创建", "success");
       render();
     }
   });
 
   document.querySelectorAll("[data-move-task]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      await callTool("upsert_task", {
-        id: btn.getAttribute("data-move-task"),
-        status: btn.getAttribute("data-to"),
-      });
+      await callTool("upsert_task", { id: btn.getAttribute("data-move-task"), status: btn.getAttribute("data-to") });
     });
   });
 
@@ -1339,7 +1327,7 @@ function bindEvents() {
       const ok = await callTool("app_reject_task", { taskId, reason });
       if (ok) {
         ui.rejectingTaskId = null;
-        toast("任务已打回并写入监工日志", "warn");
+        toast("已打回并写入监工日志", "warn");
         render();
       }
     });
@@ -1353,8 +1341,8 @@ function bindEvents() {
       if (!task) return;
       const prompt =
         kind === "supervisor"
-          ? `你是「开发监工 Agent」，请验收任务「${task.title}」（仓库：${task.repoPath || "当前工作区"}）。\n验收标准：${task.description || "检查改动质量与测试通过率"}\n完成后调用 record_supervisor_review 记录审查结论，并调用 upsert_task(id="${task.id}") 将通过的任务改为 done，不通过则改回 in_progress。`
-          : `你是「开发执行 Agent」，请完成任务「${task.title}」（仓库：${task.repoPath || "当前工作区"}）。\n详细要求：${task.description || "按项目规范高质量完成"}\n完成后自测，并调用 upsert_task(id="${task.id}", status="review") 提请监工验收。`;
+          ? `你是「开发监工 Agent」，请验收任务「${task.title}」（仓库：${task.repoPath || "当前工作区"}）。完成后调用 record_supervisor_review 并更新任务状态。`
+          : `你是「开发执行 Agent」，请完成任务「${task.title}」（仓库：${task.repoPath || "当前工作区"}）。要求：${task.description || "高质量实现并自测"}。完成后调用 upsert_task(id="${task.id}", status="review")。`;
       dispatchAgent({
         title: `${kind === "supervisor" ? "监工验收" : "开发执行"} · ${task.title}`,
         role: kind === "supervisor" ? "supervisor" : "dev",
@@ -1365,6 +1353,7 @@ function bindEvents() {
     });
   });
 
+  // Intel
   document.querySelectorAll("[data-intel-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       ui.intelFilter = btn.getAttribute("data-intel-filter");
@@ -1375,18 +1364,15 @@ function bindEvents() {
   document.querySelector('[data-action="refresh-feeds"]')?.addEventListener("click", async () => {
     const res = await callTool("app_refresh_feeds", { category: ui.intelFilter });
     const fr = res?.feedRefreshResult;
-    if (fr) {
-      toast(`扫描 ${fr.checkedSources} 源 · 新增 ${fr.addedCount} 条情报`, fr.addedCount > 0 ? "success" : "info");
-    }
+    if (fr) toast(`扫描 ${fr.checkedSources} 源 · 新增 ${fr.addedCount} 条情报`, fr.addedCount > 0 ? "success" : "info");
   });
 
   document.querySelector('[data-action="dispatch-intel-agent"]')?.addEventListener("click", () => {
-    const preset = defaultDispatchPreset("collector", ui.intelFilter);
     dispatchAgent({
-      title: preset.title,
+      title: `热点收集 · ${ui.intelFilter}`,
       role: "collector",
       model: "flash",
-      prompt: preset.prompt,
+      prompt: TEAM_AGENTS[0].starters[0].prompt,
       tags: ["intel", ui.intelFilter],
     });
   });
@@ -1437,7 +1423,7 @@ function bindEvents() {
     });
     if (ok) {
       ui.showAddSource = false;
-      toast("情报源已添加", "success");
+      toast("自定义源已添加", "success");
       render();
     }
   });
@@ -1466,20 +1452,17 @@ function bindEvents() {
         document.getElementById("sched-slug").value = "hot-intel-30m";
         document.getElementById("sched-name").value = "每 30 分钟热点情报收集";
         document.getElementById("sched-cron").value = "*/30 * * * *";
-        document.getElementById("sched-prompt").value =
-          "请按 hot-intel-collector 规范，收集过去 1 小时内 AI 科技开源、社媒热搜、财经异动与竞品动态的高热信息，调用 publish_intel_item 写入 Agent 中控台。";
+        document.getElementById("sched-prompt").value = TEAM_AGENTS[0].starters[0].prompt;
       } else if (p === "daily9") {
         document.getElementById("sched-slug").value = "morning-intel-brief";
         document.getElementById("sched-name").value = "每日 09:00 全领域热点早报";
         document.getElementById("sched-cron").value = "0 9 * * *";
-        document.getElementById("sched-prompt").value =
-          "请汇总过去 24 小时 AI/科技、社媒热点、财经市场与竞品动态 Top 8 重点，逐条调用 publish_intel_item 推送到 Agent 中控台，并给出今日行动建议。";
+        document.getElementById("sched-prompt").value = TEAM_AGENTS[0].starters[0].prompt;
       } else if (p === "sup2h") {
         document.getElementById("sched-slug").value = "dev-supervisor-2h";
         document.getElementById("sched-name").value = "每 2 小时开发监工自动巡检";
         document.getElementById("sched-cron").value = "0 */2 * * *";
-        document.getElementById("sched-prompt").value =
-          "请先调用 get_console_state 读取受监控的仓库与待验收任务，对存在改动的仓库执行 git diff 审查与测试验证，并调用 record_supervisor_review 将结果写入中控台。";
+        document.getElementById("sched-prompt").value = TEAM_AGENTS[1].starters[0].prompt;
       }
     });
   });
@@ -1495,27 +1478,15 @@ function bindEvents() {
     });
     if (res?.scheduleCreated) {
       ui.showAddSchedule = false;
-      toast(`定时任务「${res.scheduleCreated.displayName}」已生成，请在 Scheduled Tasks 启用`, "success");
+      toast(`已生成定时任务「${res.scheduleCreated.displayName}」，请在 Scheduled Tasks 启用`, "success");
       render();
     }
   });
 }
 
 // ---------------------------------------------------------------------------
-// MCP Apps SDK Lifecycle (register handlers BEFORE connect)
+// MCP Apps Lifecycle
 // ---------------------------------------------------------------------------
-function applyHostTheme(ctx) {
-  if (!ctx) return;
-  if (ctx.theme) {
-    applyDocumentTheme(ctx.theme);
-    document.documentElement.classList.toggle("dark", ctx.theme === "dark");
-    document.documentElement.setAttribute("data-theme", ctx.theme);
-  }
-  if (ctx.styles?.variables) {
-    applyHostStyleVariables(ctx.styles.variables);
-  }
-}
-
 app.ontoolinput = (params) => {
   const tab = params?.arguments?.tab;
   if (tab && ["radar", "supervisor", "kanban", "intel"].includes(tab)) {
@@ -1526,6 +1497,9 @@ app.ontoolinput = (params) => {
 app.ontoolresult = (result) => {
   if (result?.structuredContent) {
     ui.snapshot = result.structuredContent;
+    if (result.structuredContent.meta?.theme) {
+      applyStudioTheme(result.structuredContent.meta.theme);
+    }
     if (result.structuredContent.initialTab) {
       ui.activeTab = result.structuredContent.initialTab;
     }
@@ -1534,13 +1508,14 @@ app.ontoolresult = (result) => {
 };
 
 app.onhostcontextchanged = (ctx) => {
-  applyHostTheme(ctx);
+  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
 };
 
 async function boot() {
   try {
     await app.connect();
-    applyHostTheme(app.getHostContext?.());
+    const ctx = app.getHostContext?.();
+    if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
     setTimeout(() => {
       if (!ui.snapshot) {
         callTool("app_refresh_state", {}, true).then(() => render());
@@ -1549,7 +1524,7 @@ async function boot() {
   } catch (err) {
     const root = document.getElementById("root");
     if (root) {
-      root.innerHTML = `<div class="loading-screen"><div style="color:var(--px-red)">[ERR] 连接宿主失败：${esc(err?.message || err)}</div></div>`;
+      root.innerHTML = `<div class="loading-screen"><div style="color:var(--red)">连接宿主失败：${esc(err?.message || err)}</div></div>`;
     }
   }
 }
