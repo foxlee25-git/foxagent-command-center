@@ -200,6 +200,13 @@ const KANBAN_COLS = [
   { key: "done", label: "已完成" },
 ];
 
+const ENGINE_ICONS = {
+  antigravity: { icon: "⚡", label: "AGY 原生", cls: "badge-info" },
+  openclaw: { icon: "🦞", label: "MyClaw", cls: "badge-warn" },
+  hermes: { icon: "🪽", label: "Hermes", cls: "badge-success" },
+  webhook: { icon: "🔗", label: "Webhook", cls: "badge-muted" },
+};
+
 const SCENES = window.__THEME_SCENES__ || {};
 
 const ui = {
@@ -210,11 +217,16 @@ const ui = {
   sfxEnabled: false,
   paletteOpen: false,
   paletteQuery: "",
-  activeTab: "radar", // radar (AI Office) | drafts | supervisor | kanban | intel
+  activeTab: "radar", // radar | workflow | engines | drafts | supervisor | kanban | intel
   selectedAgentId: "intel",
+  selectedWorkflowId: "wf_cross_engine",
+  selectedStepId: "s1",
+  runningStepId: null,
+  wfRunning: false,
   busy: false,
   autoRefresh: false,
   autoTimer: null,
+  composerEngine: "antigravity",
   composerModel: "flash",
   composerPrompt: "",
   lastFallbackPrompt: null,
@@ -357,11 +369,12 @@ async function callTool(name, args = {}, silent = false) {
   }
 }
 
-async function dispatchAgent({ title, role, model, prompt, tags = [], taskId }) {
+async function dispatchAgent({ title, role, engineId, model, prompt, tags = [], taskId }) {
   playSfx("dispatch");
   const data = await callTool("app_dispatch_agent", {
     title,
     role,
+    engineId: engineId || "antigravity",
     model,
     prompt,
     tags,
@@ -372,7 +385,14 @@ async function dispatchAgent({ title, role, model, prompt, tags = [], taskId }) 
 
   if (dr.ok) {
     ui.lastFallbackPrompt = null;
-    toast(`已后台派发「${title}」`, "success");
+    const engMeta = ENGINE_ICONS[dr.engineKind] || ENGINE_ICONS.antigravity;
+    toast(`[${engMeta.icon} ${engMeta.label}] 已派发「${title}」`, "success");
+    render();
+    return;
+  }
+
+  if (dr.engineKind && dr.engineKind !== "antigravity") {
+    toast(dr.output || `调用 ${dr.engineKind} 网关失败，请先在「引擎网关」测试连通性`, "danger");
     render();
     return;
   }
@@ -396,6 +416,40 @@ async function dispatchAgent({ title, role, model, prompt, tags = [], taskId }) 
 
   ui.lastFallbackPrompt = { title, prompt };
   toast("已生成派发指令：可一键复制或从右侧面板直接启动", "warn");
+  render();
+}
+
+async function runEntireWorkflow(workflowId, dryRun = false) {
+  const wf = (ui.snapshot?.workflows || []).find((w) => w.id === workflowId);
+  if (!wf || !wf.steps?.length || ui.wfRunning) return;
+  ui.wfRunning = true;
+  let prevOut = "";
+  toast(dryRun ? `开始像素演练：${wf.name}` : `开始真实执行：${wf.name}`, "info");
+  for (const st of wf.steps) {
+    ui.runningStepId = st.id;
+    ui.selectedStepId = st.id;
+    playSfx("click");
+    render();
+    if (dryRun) {
+      await new Promise((r) => setTimeout(r, 750));
+    }
+    const res = await callTool(
+      "app_run_workflow_step",
+      { workflowId, stepId: st.id, previousOutput: prevOut, dryRun },
+      true
+    );
+    const sr = res?.workflowStepResult;
+    if (sr?.output) prevOut = sr.output;
+    if (!sr?.ok && !dryRun) {
+      toast(`节点 ${st.code}「${st.title}」执行中断：${sr?.output || "请检查网关"}`, "danger");
+      break;
+    }
+    playSfx("theme");
+    render();
+  }
+  ui.runningStepId = null;
+  ui.wfRunning = false;
+  toast(dryRun ? "像素工作流演练完成！" : "工作流执行结束，点击任意节点查看输出", "success");
   render();
 }
 
@@ -486,6 +540,8 @@ function renderLeftRail(snap) {
 
   const navs = [
     { id: "radar", icon: "⊞", label: "AI Office", count: String(k.runningAgents || 0).padStart(2, "0") },
+    { id: "workflow", icon: "◈", label: "像素工作流", count: String(k.workflowsCount || 3).padStart(2, "0") },
+    { id: "engines", icon: "⚡", label: "引擎网关", count: String(k.enginesReady || 1).padStart(2, "0") },
     { id: "drafts", icon: "▤", label: "对话草稿", count: String(k.draftsCount || 0).padStart(2, "0") },
     { id: "supervisor", icon: "◎", label: "开发监工", count: String(snap.reviews?.length || 0).padStart(2, "0") },
     { id: "kanban", icon: "▦", label: "任务看板", count: String(k.activeTasks || 0).padStart(2, "0") },
@@ -674,6 +730,12 @@ function renderOfficeView(snap) {
           <span style="font-size:11.5px;color:var(--ink-muted)">· ${esc(ag.cn)}</span>
         </div>
         <div class="row">
+          <select id="inp-composer-engine" class="select" style="width:auto;padding:4px 8px;font-size:11.5px">
+            <option value="antigravity" ${ui.composerEngine === "antigravity" ? "selected" : ""}>⚡ Antigravity</option>
+            <option value="openclaw" ${ui.composerEngine === "openclaw" ? "selected" : ""}>🦞 MyClaw / OpenClaw</option>
+            <option value="hermes" ${ui.composerEngine === "hermes" ? "selected" : ""}>🪽 Hermes Gateway</option>
+            <option value="webhook" ${ui.composerEngine === "webhook" ? "selected" : ""}>🔗 Webhook 推送</option>
+          </select>
           <select id="inp-composer-model" class="select" style="width:auto;padding:4px 8px;font-size:11.5px">
             <option value="flash" ${ui.composerModel === "flash" ? "selected" : ""}>Flash · 极速</option>
             <option value="pro" ${ui.composerModel === "pro" ? "selected" : ""}>Pro · 深度</option>
@@ -764,6 +826,294 @@ function renderOfficeView(snap) {
         }
       </div>
     </section>
+  `;
+}
+
+function renderWorkflowTab(snap) {
+  const workflows = snap.workflows || [];
+  const engines = snap.engines || [];
+  const wf = workflows.find((w) => w.id === ui.selectedWorkflowId) || workflows[0];
+  if (!wf) return `<div class="empty-state">暂无工作流配置</div>`;
+  const selStep = wf.steps.find((s) => s.id === ui.selectedStepId) || wf.steps[0];
+  const selEng = engines.find((e) => e.id === selStep?.engineId) || engines[0];
+
+  return `
+    <div class="stack">
+      <!-- Workflow Selector & Run Controls -->
+      <section class="panel stack">
+        <div class="panel-header" style="margin-bottom:0">
+          <div>
+            <div class="panel-title"><span class="square-dot"></span><span>像素可视化多引擎工作流（一眼看懂任务流转）</span></div>
+            <div style="font-size:12px;color:var(--ink-dim);margin-top:2px">${esc(wf.subtitle)}</div>
+          </div>
+          <div class="row">
+            <button class="btn btn-warn" data-run-wf="${esc(wf.id)}" data-dry="1" ${ui.wfRunning ? "disabled" : ""}>
+              🧪 像素动效演示
+            </button>
+            <button class="btn btn-primary" data-run-wf="${esc(wf.id)}" data-dry="0" ${ui.wfRunning ? "disabled" : ""}>
+              ▶ 真实运行工作流
+            </button>
+          </div>
+        </div>
+
+        <div class="pill-group">
+          ${workflows
+            .map(
+              (w) => `
+            <button class="pill ${wf.id === w.id ? "active" : ""}" data-select-wf="${esc(w.id)}">
+              ${esc(w.name)}
+            </button>`
+            )
+            .join("")}
+        </div>
+
+        <!-- Visual Pixel Flow Canvas -->
+        <div class="wf-canvas">
+          <div class="wf-track">
+            ${wf.steps
+              .map((st, idx) => {
+                const eng = ENGINE_ICONS[st.engineId] || ENGINE_ICONS.antigravity;
+                const isRunning = ui.runningStepId === st.id;
+                const stateCls = isRunning
+                  ? "state-running"
+                  : st.status === "done"
+                  ? "state-done"
+                  : st.status === "error"
+                  ? "state-error"
+                  : "";
+                const statusBadge = isRunning
+                  ? `<span class="badge badge-info">● RUN</span>`
+                  : st.status === "done"
+                  ? `<span class="badge badge-success">✓ OK${st.lastLatencyMs ? ` ${st.lastLatencyMs}ms` : ""}</span>`
+                  : st.status === "error"
+                  ? `<span class="badge badge-danger">✕ ERR</span>`
+                  : `<span class="badge">IDLE</span>`;
+                const pipeCls = isRunning ? "active" : st.status === "done" ? "done" : "";
+
+                return `
+                  <div class="wf-node ${selStep?.id === st.id ? "selected" : ""} ${stateCls}" data-select-step="${esc(st.id)}">
+                    <div class="wf-node-head">
+                      <span class="wf-step-num">STEP ${esc(st.code)}</span>
+                      <span class="badge ${eng.cls}">${eng.icon} ${eng.label}</span>
+                    </div>
+                    <div class="wf-node-title">${esc(st.title)}</div>
+                    <div class="wf-node-desc">${esc(st.summary)}</div>
+                    <div class="wf-node-out">产出 → ${esc(st.outputLabel)}</div>
+                    <div class="row" style="justify-content:space-between;margin-top:2px">
+                      <span style="font-size:10.5px;color:var(--ink-muted)">${esc(st.role)}</span>
+                      ${statusBadge}
+                    </div>
+                  </div>
+                  ${
+                    idx < wf.steps.length - 1
+                      ? `<div class="wf-pipe ${pipeCls}">
+                          <div class="wf-pipe-line"></div>
+                          <span class="wf-pipe-arrow">▶</span>
+                        </div>`
+                      : ""
+                  }`;
+              })
+              .join("")}
+          </div>
+
+          ${
+            wf.hasRejectLoop
+              ? `<div class="wf-reject-lane">
+                  <span>↩ 质检打回回路：若监工节点判定不通过（REJECT / 单测失败），自动携带报错日志打回上一开发节点重做</span>
+                  <span class="mono">AUTO-LOOP</span>
+                </div>`
+              : ""
+          }
+        </div>
+      </section>
+
+      <!-- Selected Node Config & Live Output Inspector -->
+      ${
+        selStep
+          ? `<section class="two-col">
+              <form id="form-wf-step" class="panel stack">
+                <div class="panel-header" style="margin-bottom:0">
+                  <div class="panel-title"><span class="square-dot"></span><span>编辑节点 · STEP ${esc(selStep.code)} ${esc(selStep.title)}</span></div>
+                  <button type="button" class="btn btn-xs btn-primary" data-run-single-step="${esc(selStep.id)}" ${ui.wfRunning ? "disabled" : ""}>
+                    ▶ 单独测试这一步
+                  </button>
+                </div>
+
+                <div class="form-grid">
+                  <div>
+                    <label class="field-label" for="wf-step-engine">绑定执行引擎（可自由混搭）</label>
+                    <select id="wf-step-engine" class="select">
+                      ${engines
+                        .map((e) => {
+                          const ei = ENGINE_ICONS[e.kind] || ENGINE_ICONS.antigravity;
+                          return `<option value="${esc(e.id)}" ${selStep.engineId === e.id ? "selected" : ""}>${ei.icon} ${esc(e.name)}</option>`;
+                        })
+                        .join("")}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="wf-step-title">节点标题</label>
+                    <input id="wf-step-title" class="input" value="${esc(selStep.title)}" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="field-label" for="wf-step-summary">白话说明（让任何人一眼看懂这一步在干嘛）</label>
+                  <input id="wf-step-summary" class="input" value="${esc(selStep.summary)}" />
+                </div>
+
+                <div>
+                  <label class="field-label" for="wf-step-prompt">节点执行指令 (Prompt)</label>
+                  <textarea id="wf-step-prompt" class="textarea" rows="3">${esc(selStep.prompt)}</textarea>
+                </div>
+
+                <div class="row" style="justify-content:space-between">
+                  <button type="button" class="btn btn-xs" data-tab="engines">去配置 ${esc(selEng?.name || "网关")} ↗</button>
+                  <button type="submit" class="btn btn-primary btn-xs">保存节点配置</button>
+                </div>
+              </form>
+
+              <div class="panel stack">
+                <div class="panel-header" style="margin-bottom:0">
+                  <div class="panel-title"><span class="square-dot"></span><span>节点最近输出 · LIVE OUTPUT</span></div>
+                  <span class="badge">${selStep.lastLatencyMs ? `${selStep.lastLatencyMs} ms` : "未运行"}</span>
+                </div>
+                ${
+                  selStep.lastOutput
+                    ? `<div class="code-box" style="max-height:240px;margin:0">${esc(selStep.lastOutput)}</div>`
+                    : `<div class="empty-state">尚未运行此节点。点击上方 <strong>「🧪 像素动效演示」</strong> 看像素能量流演示，或点 <strong>「▶ 单独测试这一步」</strong> 真实调用绑定引擎！</div>`
+                }
+              </div>
+            </section>`
+          : ""
+      }
+    </div>
+  `;
+}
+
+function renderEnginesTab(snap) {
+  const engines = snap.engines || [];
+  const serverEntry = (snap.meta?.serverEntry || "C:/Users/Administrator/.gemini/config/plugins/agent-command-center/src/server.mjs").replace(/\\/g, "/");
+  const dataDir = (snap.meta?.dataDir || "").replace(/\\/g, "/");
+
+  const openclawSnippet = JSON.stringify(
+    {
+      mcpServers: {
+        "agent-command-center": {
+          command: "node",
+          args: [serverEntry, `--data-dir=${dataDir}`],
+        },
+      },
+      hooks: {
+        enabled: true,
+        token: "YOUR-HOOK-TOKEN",
+        path: "/hooks",
+        allowedAgentIds: ["main"],
+      },
+    },
+    null,
+    2
+  );
+
+  const hermesSnippet = `mcp_servers:\n  agent_command_center:\n    command: "node"\n    args:\n      - "${serverEntry}"\n      - "--data-dir=${dataDir}"\n\n# 并在 ~/.hermes/.env 中开启 API Gateway:\n# API_SERVER_ENABLED=true\n# API_SERVER_KEY=your-hermes-key\n# 启动网关: hermes gateway`;
+
+  return `
+    <div class="stack">
+      <section class="panel" style="padding:12px 14px">
+        <div class="panel-header" style="margin-bottom:4px">
+          <div class="panel-title"><span class="square-dot"></span><span>多引擎实时网关中心（MyClaw / OpenClaw · Hermes · Antigravity · Webhook）</span></div>
+          <button class="btn btn-xs btn-primary" data-tab="workflow">去编排像素工作流 ↗</button>
+        </div>
+        <div style="font-size:12px;color:var(--ink-dim)">
+          支持<strong>双向打通</strong>：① 在此处配置网关后，中控台和像素工作流可直接向 MyClaw / Hermes / 飞书派发任务；② 复制下方 MCP 配置到 MyClaw 或 Hermes，它们干完活也能主动把热点和监工日志写回本像素中控台！
+        </div>
+      </section>
+
+      <div class="engine-grid">
+        ${engines
+          .map((eng) => {
+            const ei = ENGINE_ICONS[eng.kind] || ENGINE_ICONS.antigravity;
+            const statusCls =
+              eng.lastStatus === "ready"
+                ? "badge-success"
+                : eng.lastStatus === "offline"
+                ? "badge-danger"
+                : "badge-warn";
+            const statusText =
+              eng.lastStatus === "ready"
+                ? `● 在线${eng.lastLatencyMs ? ` (${eng.lastLatencyMs}ms)` : ""}`
+                : eng.lastStatus === "offline"
+                ? "✕ 未连通"
+                : eng.lastStatus === "configured"
+                ? "○ 已配置·待测试"
+                : "○ 待配置";
+
+            return `
+              <form class="engine-card" data-engine-form="${esc(eng.id)}">
+                <div class="item-head">
+                  <div class="row">
+                    <span class="engine-badge-lg">${ei.icon} ${esc(eng.badge)}</span>
+                    <div class="item-title">${esc(eng.name)}</div>
+                  </div>
+                  <span class="badge ${statusCls}">${statusText}</span>
+                </div>
+                <div style="font-size:11.5px;color:var(--ink-dim)">${esc(eng.note)}</div>
+
+                ${
+                  eng.kind !== "antigravity"
+                    ? `<div>
+                        <label class="field-label">Gateway Endpoint URL</label>
+                        <input class="input mono" name="endpoint" value="${esc(eng.endpoint)}" placeholder="http://127.0.0.1:..." />
+                      </div>
+                      <div class="form-grid">
+                        <div>
+                          <label class="field-label">Bearer Token / API Key ${eng.hasToken ? "(已加密保存)" : ""}</label>
+                          <input class="input mono" name="token" type="password" value="${esc(eng.token)}" placeholder="留空不修改" />
+                        </div>
+                        <div>
+                          <label class="field-label">${eng.kind === "hermes" ? "Model 名" : "Agent ID"}</label>
+                          <input class="input mono" name="${eng.kind === "hermes" ? "model" : "agentId"}" value="${esc(eng.kind === "hermes" ? eng.model : eng.agentId)}" />
+                        </div>
+                      </div>`
+                    : `<div class="item-card" style="padding:8px 10px;font-size:11.5px;color:var(--ink-dim)">
+                        当前通过本机 Antigravity ConversationService 自动桥接，无需手动填写 Token。
+                      </div>`
+                }
+
+                <div class="row" style="justify-content:flex-end;margin-top:auto">
+                  <button type="button" class="btn btn-xs" data-test-engine="${esc(eng.id)}" ${ui.busy ? "disabled" : ""}>
+                    ⚡ 测试连通性
+                  </button>
+                  ${
+                    eng.kind !== "antigravity"
+                      ? `<button type="submit" class="btn btn-xs btn-primary" ${ui.busy ? "disabled" : ""}>保存配置</button>`
+                      : ""
+                  }
+                </div>
+              </form>`;
+          })
+          .join("")}
+      </div>
+
+      <!-- Reverse MCP Integration Snippets -->
+      <section class="two-col">
+        <div class="panel stack">
+          <div class="panel-header" style="margin-bottom:0">
+            <div class="panel-title"><span>🦞 MyClaw / OpenClaw 反向接入 (openclaw.json)</span></div>
+            <button class="btn btn-xs" data-copy-snippet="openclaw">复制 JSON</button>
+          </div>
+          <div id="snippet-openclaw" class="code-box" style="margin:0;max-height:210px">${esc(openclawSnippet)}</div>
+        </div>
+
+        <div class="panel stack">
+          <div class="panel-header" style="margin-bottom:0">
+            <div class="panel-title"><span>🪽 Hermes Agent 反向接入 (~/.hermes/config.yaml)</span></div>
+            <button class="btn btn-xs" data-copy-snippet="hermes">复制 YAML</button>
+          </div>
+          <div id="snippet-hermes" class="code-box" style="margin:0;max-height:210px">${esc(hermesSnippet)}</div>
+        </div>
+      </section>
+    </div>
   `;
 }
 
@@ -1255,6 +1605,8 @@ function getPaletteCommands() {
     { id: "act:refresh", label: "同步刷新中控台全部数据", hint: "SYNC", run: () => callTool("app_refresh_state").then(() => toast("已同步", "success")) },
     { id: "act:pure", label: ui.pureDiorama ? "显示像素办公室工位标签" : "切换像素办公室纯净视野", hint: "VIEW", run: () => { ui.pureDiorama = !ui.pureDiorama; render(); } },
     { id: "act:sfx", label: ui.sfxEnabled ? "关闭 8-bit 交互音效" : "开启 8-bit 交互音效", hint: "SFX", run: () => { ui.sfxEnabled = !ui.sfxEnabled; playSfx("theme"); toast(ui.sfxEnabled ? "8-bit 音效已开启" : "音效已静音", "info"); render(); } },
+    { id: "nav:workflow", label: "前往 · 像素可视化工作流（MyClaw/Hermes/AGY）", hint: "FLOW", run: () => { ui.activeTab = "workflow"; render(); } },
+    { id: "nav:engines", label: "前往 · 多引擎网关配置（MyClaw / Hermes / Webhook）", hint: "GATEWAY", run: () => { ui.activeTab = "engines"; render(); } },
     { id: "nav:supervisor", label: "前往 · 开发监工面板", hint: "TAB", run: () => { ui.activeTab = "supervisor"; render(); } },
     { id: "nav:kanban", label: "前往 · 任务流转看板", hint: "TAB", run: () => { ui.activeTab = "kanban"; render(); } },
     { id: "nav:drafts", label: "前往 · 对话草稿箱", hint: "TAB", run: () => { ui.activeTab = "drafts"; render(); } },
@@ -1311,6 +1663,8 @@ function render() {
 
   let mainBody = "";
   if (isOffice) mainBody = renderOfficeView(ui.snapshot);
+  else if (ui.activeTab === "workflow") mainBody = renderWorkflowTab(ui.snapshot);
+  else if (ui.activeTab === "engines") mainBody = renderEnginesTab(ui.snapshot);
   else if (ui.activeTab === "drafts") mainBody = renderDraftsTab(ui.snapshot);
   else if (ui.activeTab === "supervisor") mainBody = renderSupervisorTab(ui.snapshot);
   else if (ui.activeTab === "kanban") mainBody = renderKanbanTab(ui.snapshot);
@@ -1437,12 +1791,113 @@ function bindEvents() {
 
   document.querySelector('[data-action="toggle-auto"]')?.addEventListener("click", toggleAutoRefresh);
 
+  document.getElementById("inp-composer-engine")?.addEventListener("change", (e) => {
+    ui.composerEngine = e.target.value;
+  });
+
   document.getElementById("inp-composer-model")?.addEventListener("change", (e) => {
     ui.composerModel = e.target.value;
   });
 
   document.getElementById("inp-composer-prompt")?.addEventListener("input", (e) => {
     ui.composerPrompt = e.target.value;
+  });
+
+  // Workflow Canvas events
+  document.querySelectorAll("[data-select-wf]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ui.selectedWorkflowId = btn.getAttribute("data-select-wf");
+      const wf = (ui.snapshot?.workflows || []).find((w) => w.id === ui.selectedWorkflowId);
+      ui.selectedStepId = wf?.steps?.[0]?.id || "";
+      playSfx("click");
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-select-step]").forEach((el) => {
+    el.addEventListener("click", () => {
+      ui.selectedStepId = el.getAttribute("data-select-step");
+      playSfx("click");
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-run-wf]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const wfId = btn.getAttribute("data-run-wf");
+      const dryRun = btn.getAttribute("data-dry") === "1";
+      runEntireWorkflow(wfId, dryRun);
+    });
+  });
+
+  document.querySelector("[data-run-single-step]")?.addEventListener("click", async (e) => {
+    const stepId = e.currentTarget.getAttribute("data-run-single-step");
+    ui.runningStepId = stepId;
+    ui.wfRunning = true;
+    render();
+    const res = await callTool("app_run_workflow_step", {
+      workflowId: ui.selectedWorkflowId,
+      stepId,
+      dryRun: false,
+    }, true);
+    ui.runningStepId = null;
+    ui.wfRunning = false;
+    const sr = res?.workflowStepResult;
+    toast(sr?.ok ? `节点执行成功 (${sr.latencyMs}ms)` : `执行失败：${sr?.output || "请检查引擎配置"}`, sr?.ok ? "success" : "danger");
+    render();
+  });
+
+  document.getElementById("form-wf-step")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ok = await callTool("app_update_workflow_step", {
+      workflowId: ui.selectedWorkflowId,
+      stepId: ui.selectedStepId,
+      engineId: document.getElementById("wf-step-engine").value,
+      title: document.getElementById("wf-step-title").value.trim(),
+      summary: document.getElementById("wf-step-summary").value.trim(),
+      prompt: document.getElementById("wf-step-prompt").value.trim(),
+    });
+    if (ok) toast("工作流节点已保存", "success");
+  });
+
+  // Engine Hub events
+  document.querySelectorAll("[data-engine-form]").forEach((form) => {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const engineId = form.getAttribute("data-engine-form");
+      const fd = new FormData(form);
+      const ok = await callTool("app_save_engine", {
+        engineId,
+        endpoint: fd.get("endpoint") !== null ? String(fd.get("endpoint")) : undefined,
+        token: fd.get("token") !== null ? String(fd.get("token")) : undefined,
+        agentId: fd.get("agentId") !== null ? String(fd.get("agentId")) : undefined,
+        model: fd.get("model") !== null ? String(fd.get("model")) : undefined,
+        enabled: true,
+      });
+      if (ok) toast("网关配置已保存", "success");
+    });
+  });
+
+  document.querySelectorAll("[data-test-engine]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const engineId = btn.getAttribute("data-test-engine");
+      const res = await callTool("app_test_engine", { engineId });
+      const tr = res?.engineTestResult;
+      if (tr) toast(tr.detail, tr.ok ? "success" : "warn");
+    });
+  });
+
+  document.querySelectorAll("[data-copy-snippet]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-copy-snippet");
+      const text = document.getElementById(`snippet-${id}`)?.textContent || "";
+      try {
+        await navigator.clipboard.writeText(text);
+        toast(`已复制 ${id} 反向接入配置`, "success");
+      } catch {
+        toast("请手动选中代码块复制", "warn");
+      }
+    });
   });
 
   document.querySelector('[data-action="save-draft"]')?.addEventListener("click", async () => {
@@ -1489,6 +1944,7 @@ function bindEvents() {
     dispatchAgent({
       title: `${ag.name} · ${ag.cn}`,
       role: ag.role,
+      engineId: ui.composerEngine,
       model: ui.composerModel,
       prompt: ui.composerPrompt.trim(),
       tags: [ag.id],
@@ -1837,7 +2293,7 @@ window.addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------------------
 app.ontoolinput = (params) => {
   const tab = params?.arguments?.tab;
-  if (tab && ["radar", "drafts", "supervisor", "kanban", "intel"].includes(tab)) {
+  if (tab && ["radar", "workflow", "engines", "drafts", "supervisor", "kanban", "intel"].includes(tab)) {
     ui.activeTab = tab;
   }
 };

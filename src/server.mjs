@@ -42,13 +42,242 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+function defaultEngines() {
+  return [
+    {
+      id: "antigravity",
+      name: "Antigravity 原生引擎",
+      kind: "antigravity",
+      badge: "AGY",
+      endpoint: "local://ConversationService",
+      token: "",
+      agentId: "main",
+      model: "pro",
+      enabled: true,
+      lastStatus: "ready",
+      lastLatencyMs: null,
+      lastCheckedAt: null,
+      note: "内置直连本机 Antigravity 对话与代码工作区，零配置开箱即用。",
+    },
+    {
+      id: "openclaw",
+      name: "MyClaw / OpenClaw Gateway",
+      kind: "openclaw",
+      badge: "CLAW",
+      endpoint: "http://127.0.0.1:18789/hooks/agent",
+      token: "",
+      agentId: "main",
+      model: "",
+      enabled: true,
+      lastStatus: "unconfigured",
+      lastLatencyMs: null,
+      lastCheckedAt: null,
+      note: "通过 OpenClaw/MyClaw Inbound Webhook (/hooks/agent) 派发任务，也支持在 openclaw.json 中反向挂载本中控台 MCP。",
+    },
+    {
+      id: "hermes",
+      name: "Hermes Agent Gateway",
+      kind: "hermes",
+      badge: "HERMES",
+      endpoint: "http://127.0.0.1:8642/v1/chat/completions",
+      token: "",
+      agentId: "hermes-agent",
+      model: "hermes",
+      enabled: true,
+      lastStatus: "unconfigured",
+      lastLatencyMs: null,
+      lastCheckedAt: null,
+      note: "对接 Nous Hermes Gateway OpenAI 兼容接口 (hermes gateway)，支持持久化记忆与多渠道消息回传。",
+    },
+    {
+      id: "webhook",
+      name: "通用 Webhook / n8n / 飞书",
+      kind: "webhook",
+      badge: "HOOK",
+      endpoint: "",
+      token: "",
+      agentId: "",
+      model: "",
+      enabled: false,
+      lastStatus: "unconfigured",
+      lastLatencyMs: null,
+      lastCheckedAt: null,
+      note: "接入飞书/钉钉/Telegram 机器人、n8n、Dify 或任意自定义 HTTP Agent 接口。",
+    },
+  ];
+}
+
+function defaultWorkflows() {
+  return [
+    {
+      id: "wf_cross_engine",
+      name: "跨引擎联合作战流（MyClaw + Hermes + AGY）",
+      subtitle: "外部事件触发 → 深度研判 → 本地写码 → 监工验收闭环",
+      category: "hybrid",
+      hasRejectLoop: true,
+      steps: [
+        {
+          id: "s1",
+          code: "01",
+          title: "热点 / 事件捕获",
+          role: "侦察触发",
+          engineId: "openclaw",
+          summary: "由 MyClaw / OpenClaw 监听外部消息群或定时抓热点，筛出高价值信号。",
+          outputLabel: "结构化事件包",
+          prompt: "收集过去 6 小时内 AI 开源与财经市场最具价值的 3 条异动信号，输出结构化要点。",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+        {
+          id: "s2",
+          code: "02",
+          title: "深度研判 & 拆解方案",
+          role: "策略大脑",
+          engineId: "hermes",
+          summary: "Hermes 结合长期记忆评估影响面，拆解出可落地的行动清单或代码需求。",
+          outputLabel: "行动方案 / 任务单",
+          prompt: "基于上一步情报，结合历史上下文给出 3 条可执行动作与优先级排序。",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+        {
+          id: "s3",
+          code: "03",
+          title: "本地代码实现 / 写入看板",
+          role: "开发执行",
+          engineId: "antigravity",
+          summary: "Antigravity 在本地仓库执行代码改动或自动创建看板任务卡片。",
+          outputLabel: "代码 Diff / 看板卡",
+          prompt: "将方案拆解为可执行任务卡调用 upsert_task 写入中控台，并推进核心实现。",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+        {
+          id: "s4",
+          code: "04",
+          title: "监工审查 & 推送通知",
+          role: "质量门禁",
+          engineId: "antigravity",
+          summary: "监工核验测试与 diff，通过则放行并推送 Webhook，不通过自动打回上一步。",
+          outputLabel: "PASS 放行 / REJECT 打回",
+          prompt: "审查最新改动并运行测试，调用 record_supervisor_review 记录审查结论。",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+      ],
+    },
+    {
+      id: "wf_intel_pipeline",
+      name: "全自动热点情报流水线",
+      subtitle: "定时扫描 4 大领域 → AI 去重提炼 → 写入中控台 → 推送告警",
+      category: "intel",
+      hasRejectLoop: false,
+      steps: [
+        {
+          id: "i1",
+          code: "01",
+          title: "多源实时抓取",
+          role: "数据采集",
+          engineId: "antigravity",
+          summary: "拉取 Hacker News、GitHub AI、36Kr、CNBC 与自定义 RSS 最新动态。",
+          outputLabel: "原始热点流",
+          prompt: "__INTERNAL_REFRESH_FEEDS__",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+        {
+          id: "i2",
+          code: "02",
+          title: "去重与热度评级",
+          role: "情报分析",
+          engineId: "hermes",
+          summary: "过滤低质噪音，按「高热异动 / 重点关注」分级并提炼 2 句话商业影响。",
+          outputLabel: "精选 Top 5 情报",
+          prompt: "调用 get_console_state 读取最新情报，挑出最值得关注的 3 条并给出简明研判。",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+        {
+          id: "i3",
+          code: "03",
+          title: "热点入库 & 推送手机",
+          role: "分发触达",
+          engineId: "webhook",
+          summary: "将高热异动推送到飞书/钉钉/Telegram，让你不盯屏幕也能秒知大事。",
+          outputLabel: "群消息 / 简报卡片",
+          prompt: "将本次精选热点摘要以简报卡片格式推送给用户。",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+      ],
+    },
+    {
+      id: "wf_dev_supervisor",
+      name: "开发 + 监工自动闭环流",
+      subtitle: "拆任务 → 并行编码 → 监工跑测试审查 → 失败打回重写",
+      category: "dev",
+      hasRejectLoop: true,
+      steps: [
+        {
+          id: "d1",
+          code: "01",
+          title: "需求拆解派单",
+          role: "协调官",
+          engineId: "antigravity",
+          summary: "把复杂需求拆分为前端/后端清晰任务卡，分配独立分支避免代码冲突。",
+          outputLabel: "任务卡 + 分支",
+          prompt: "检查当前看板任务，梳理下一步优先级最高的开发任务并更新状态为 in_progress。",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+        {
+          id: "d2",
+          code: "02",
+          title: "并行编码与自测",
+          role: "开发突击队",
+          engineId: "antigravity",
+          summary: "开发 Agent 编写功能代码与单元测试，完成后自动移交监工验收列。",
+          outputLabel: "代码提交 + 单测",
+          prompt: "执行当前开发中任务并运行本地测试，完成后将任务状态移至 review。",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+        {
+          id: "d3",
+          code: "03",
+          title: "监工代码审查 & 门禁",
+          role: "代码监工",
+          engineId: "openclaw",
+          summary: "独立视角检查 Git diff、安全隐患与测试覆盖；不达标自动打回 Step 02！",
+          outputLabel: "PASS / REJECT",
+          prompt: "审查最新代码改动与测试结果，调用 record_supervisor_review 写入审查结论。",
+          status: "idle",
+          lastOutput: "",
+          lastLatencyMs: null,
+        },
+      ],
+    },
+  ];
+}
+
 function defaultState() {
   const ts = nowIso();
   return {
-    version: 1,
+    version: 2,
     theme: "obsidian-studio",
     repos: [],
     drafts: [],
+    engines: defaultEngines(),
+    workflows: defaultWorkflows(),
     tasks: [
       {
         id: uid("task"),
@@ -134,7 +363,13 @@ async function loadState() {
   try {
     const raw = await fs.readFile(STATE_FILE, "utf-8");
     const parsed = JSON.parse(raw);
-    return { ...defaultState(), ...parsed };
+    const def = defaultState();
+    return {
+      ...def,
+      ...parsed,
+      engines: Array.isArray(parsed.engines) && parsed.engines.length ? parsed.engines : def.engines,
+      workflows: Array.isArray(parsed.workflows) && parsed.workflows.length ? parsed.workflows : def.workflows,
+    };
   } catch {
     const initial = defaultState();
     await saveState(initial);
@@ -457,6 +692,8 @@ async function buildSnapshot(extra = {}) {
     meta: {
       updatedAt: nowIso(),
       dataDir: DATA_DIR,
+      pluginRoot: PLUGIN_ROOT,
+      serverEntry: path.join(PLUGIN_ROOT, "src", "server.mjs"),
       theme: state.theme || "obsidian-studio",
       liveApiConnected: conversations.connected,
       liveApiReason: conversations.reason,
@@ -472,10 +709,18 @@ async function buildSnapshot(extra = {}) {
       hotIntel: hotIntelCount,
       schedulesCount: schedules.length,
       draftsCount: (state.drafts || []).length,
+      enginesReady: (state.engines || []).filter((e) => e.enabled && (e.lastStatus === "ready" || e.kind === "antigravity")).length,
+      workflowsCount: (state.workflows || []).length,
     },
     conversations: conversations.items.slice(0, 30),
     dispatchLog: state.dispatchLog.slice(0, 20),
     drafts: (state.drafts || []).slice(0, 30),
+    engines: (state.engines || []).map((e) => ({
+      ...e,
+      hasToken: Boolean(e.token),
+      token: e.token ? "••••••••" : "",
+    })),
+    workflows: (state.workflows || []).slice(0, 12),
     repos: state.repos.slice(0, 15),
     tasks: state.tasks.slice(0, 60),
     reviews: state.reviews.slice(0, 40),
@@ -537,9 +782,9 @@ registerAppTool(
       "打开多 Agent 可视化指挥中控台，查看实时 Agent 雷达、一键派发新 Agent、开发监工 Git/测试审查、任务流转看板及全领域热点情报流。",
     inputSchema: {
       tab: z
-        .enum(["radar", "supervisor", "kanban", "intel"])
+        .enum(["radar", "workflow", "engines", "drafts", "supervisor", "kanban", "intel"])
         .optional()
-        .describe("初始打开的视图标签: radar | supervisor | kanban | intel"),
+        .describe("初始打开的视图标签: radar | workflow | engines | drafts | supervisor | kanban | intel"),
     },
     _meta: {
       ui: { resourceUri: APP_URI },
@@ -835,14 +1080,340 @@ registerAppTool(
   }
 );
 
+// ---------------------------------------------------------------------------
+// External Engine Dispatch (OpenClaw/MyClaw, Hermes Gateway, Custom Webhook)
+// ---------------------------------------------------------------------------
+async function executeAgainstEngine(engine, { title, prompt, model, role, tags }) {
+  const started = Date.now();
+  if (!engine || engine.kind === "antigravity") {
+    const createRes = await callConversationService("CreateConversation", {
+      title,
+      model: model || (role === "collector" ? "flash" : "pro"),
+      tags: Array.from(new Set(["command-center", role || "workflow", ...(tags || [])])),
+      prompt: [{ text: prompt }],
+    });
+    return {
+      ok: createRes.ok,
+      engineKind: "antigravity",
+      conversationId: createRes.ok ? createRes.data?.conversation?.id || null : null,
+      output: createRes.ok
+        ? `已拉起 Antigravity 后台对话 (${createRes.data?.conversation?.id?.slice(0, 8) || "ok"})`
+        : `未直连 LS (${createRes.reason || "offline"})`,
+      fallbackToHostMessage: !createRes.ok,
+      latencyMs: Date.now() - started,
+    };
+  }
+
+  if (!engine.endpoint) {
+    return {
+      ok: false,
+      engineKind: engine.kind,
+      output: `${engine.name} 尚未配置 Endpoint 地址，请先在「引擎网关」中填写。`,
+      latencyMs: Date.now() - started,
+    };
+  }
+
+  const headers = { "Content-Type": "application/json" };
+  if (engine.token) {
+    headers["Authorization"] = `Bearer ${engine.token}`;
+  }
+
+  try {
+    if (engine.kind === "openclaw") {
+      headers["Idempotency-Key"] = uid("claw");
+      const res = await fetch(engine.endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          message: prompt,
+          agentId: engine.agentId || "main",
+          metadata: { source: "agent-command-center", title },
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const text = await res.text();
+      return {
+        ok: res.ok,
+        engineKind: "openclaw",
+        output: res.ok
+          ? (text.slice(0, 500) || `MyClaw/OpenClaw 已接收任务 (HTTP ${res.status})`)
+          : `HTTP ${res.status}: ${text.slice(0, 300)}`,
+        latencyMs: Date.now() - started,
+      };
+    }
+
+    if (engine.kind === "hermes") {
+      headers["X-Hermes-Session-Key"] = `acc-${engine.agentId || "main"}`;
+      const res = await fetch(engine.endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: engine.model || "hermes",
+          messages: [{ role: "user", content: prompt }],
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      const text = await res.text();
+      let parsedMsg = text.slice(0, 500);
+      try {
+        const json = JSON.parse(text);
+        parsedMsg = json?.choices?.[0]?.message?.content?.slice(0, 600) || parsedMsg;
+      } catch {
+        // raw text fallback
+      }
+      return {
+        ok: res.ok,
+        engineKind: "hermes",
+        output: res.ok ? parsedMsg : `HTTP ${res.status}: ${text.slice(0, 300)}`,
+        latencyMs: Date.now() - started,
+      };
+    }
+
+    // Generic webhook (Feishu / DingTalk / n8n / Dify / Telegram bridge)
+    const res = await fetch(engine.endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        msg_type: "text",
+        content: { text: `[Agent 中控台] ${title}\n${prompt}` },
+        title,
+        text: `[Agent 中控台] ${title}\n${prompt}`,
+        prompt,
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+    const text = await res.text();
+    return {
+      ok: res.ok,
+      engineKind: "webhook",
+      output: res.ok ? (text.slice(0, 300) || `Webhook 推送成功 (HTTP ${res.status})`) : `HTTP ${res.status}: ${text.slice(0, 260)}`,
+      latencyMs: Date.now() - started,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      engineKind: engine.kind,
+      output: `连接 ${engine.endpoint} 失败: ${err?.message || "network_error"}`,
+      latencyMs: Date.now() - started,
+    };
+  }
+}
+
+registerAppTool(
+  server,
+  "app_save_engine",
+  {
+    description: "Save external agent engine gateway configuration (MyClaw/OpenClaw, Hermes, Webhook)",
+    inputSchema: {
+      engineId: z.string().min(1),
+      endpoint: z.string().optional(),
+      token: z.string().optional(),
+      agentId: z.string().optional(),
+      model: z.string().optional(),
+      enabled: z.boolean().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    await mutateState((state) => {
+      const eng = (state.engines || []).find((e) => e.id === args.engineId);
+      if (!eng) return;
+      if (args.endpoint !== undefined) eng.endpoint = args.endpoint.trim();
+      if (args.token !== undefined && args.token !== "••••••••") {
+        eng.token = args.token.trim();
+      }
+      if (args.agentId !== undefined) eng.agentId = args.agentId.trim();
+      if (args.model !== undefined) eng.model = args.model.trim();
+      if (args.enabled !== undefined) eng.enabled = args.enabled;
+      if (eng.kind !== "antigravity" && eng.endpoint) {
+        eng.lastStatus = "configured";
+      }
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "engine_saved" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_test_engine",
+  {
+    description: "Probe engine gateway reachability and measure latency",
+    inputSchema: { engineId: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ engineId }) => {
+    const state = await loadState();
+    const eng = (state.engines || []).find((e) => e.id === engineId);
+    if (!eng) throw new Error("未找到对应引擎");
+
+    const started = Date.now();
+    let ok = false;
+    let detail = "";
+
+    if (eng.kind === "antigravity") {
+      const conv = await fetchLiveConversations();
+      ok = conv.connected;
+      detail = ok ? `直连正常 (${conv.items.length} 个会话)` : `未检测到 LS 环境变量 (${conv.reason || "local"})`;
+    } else if (!eng.endpoint) {
+      ok = false;
+      detail = "请先填写 Gateway Endpoint 地址";
+    } else {
+      try {
+        const u = new URL(eng.endpoint);
+        const probeUrl =
+          eng.kind === "hermes"
+            ? `${u.origin}/v1/models`
+            : `${u.origin}/`;
+        const headers = {};
+        if (eng.token) headers["Authorization"] = `Bearer ${eng.token}`;
+        const res = await fetch(probeUrl, { method: "GET", headers, signal: AbortSignal.timeout(4500) });
+        ok = res.status < 500;
+        detail = `网关响应 HTTP ${res.status} (${Date.now() - started}ms)`;
+      } catch (err) {
+        ok = false;
+        detail = `无法连接 ${eng.endpoint}: ${err?.message || "连接拒绝（请确认本地网关已启动）"}`;
+      }
+    }
+
+    const latencyMs = Date.now() - started;
+    await mutateState((s) => {
+      const target = (s.engines || []).find((e) => e.id === engineId);
+      if (target) {
+        target.lastStatus = ok ? "ready" : "offline";
+        target.lastLatencyMs = latencyMs;
+        target.lastCheckedAt = nowIso();
+      }
+    });
+
+    const snapshot = await buildSnapshot({
+      engineTestResult: { engineId, ok, detail, latencyMs },
+    });
+    return { content: [{ type: "text", text: ok ? "ready" : "offline" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_update_workflow_step",
+  {
+    description: "Update a workflow step's bound engine, title, summary, or prompt",
+    inputSchema: {
+      workflowId: z.string().min(1),
+      stepId: z.string().min(1),
+      engineId: z.string().optional(),
+      title: z.string().optional(),
+      summary: z.string().optional(),
+      prompt: z.string().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    await mutateState((state) => {
+      const wf = (state.workflows || []).find((w) => w.id === args.workflowId);
+      const step = wf?.steps?.find((s) => s.id === args.stepId);
+      if (!step) return;
+      if (args.engineId !== undefined) step.engineId = args.engineId;
+      if (args.title !== undefined) step.title = args.title.trim();
+      if (args.summary !== undefined) step.summary = args.summary.trim();
+      if (args.prompt !== undefined) step.prompt = args.prompt.trim();
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "step_updated" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_run_workflow_step",
+  {
+    description: "Execute one step of a visual workflow against its real bound engine (or dryRun simulation)",
+    inputSchema: {
+      workflowId: z.string().min(1),
+      stepId: z.string().min(1),
+      previousOutput: z.string().optional(),
+      dryRun: z.boolean().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async ({ workflowId, stepId, previousOutput, dryRun }) => {
+    const state = await loadState();
+    const wf = (state.workflows || []).find((w) => w.id === workflowId);
+    const step = wf?.steps?.find((s) => s.id === stepId);
+    if (!wf || !step) throw new Error("未找到工作流节点");
+    const engine = (state.engines || []).find((e) => e.id === step.engineId);
+
+    let stepResult;
+    if (dryRun) {
+      stepResult = {
+        ok: true,
+        output: `[演练模式 · ${engine?.badge || "AGY"}] 已完成「${step.title}」，产出：${step.outputLabel}`,
+        latencyMs: 180,
+      };
+    } else if (step.prompt === "__INTERNAL_REFRESH_FEEDS__") {
+      const targets = (state.sources || []).filter((s) => s.enabled);
+      let added = 0;
+      const started = Date.now();
+      await Promise.all(
+        targets.map(async (src) => {
+          try {
+            const items = await fetchSourceItems(src);
+            added += items.length;
+          } catch {
+            // ignore per-source failure
+          }
+        })
+      );
+      stepResult = {
+        ok: true,
+        output: `扫描 ${targets.length} 个数据源，捕获 ${added} 条实时情报并传递至下游节点。`,
+        latencyMs: Date.now() - started,
+      };
+    } else {
+      const fullPrompt = previousOutput
+        ? `${step.prompt}\n\n[上一步输入]\n${previousOutput}`
+        : step.prompt;
+      stepResult = await executeAgainstEngine(engine, {
+        title: `${wf.name} · ${step.title}`,
+        prompt: fullPrompt,
+        role: "workflow",
+        tags: ["workflow", wf.id],
+      });
+    }
+
+    await mutateState((s) => {
+      const twf = (s.workflows || []).find((w) => w.id === workflowId);
+      const tstep = twf?.steps?.find((x) => x.id === stepId);
+      if (tstep) {
+        tstep.status = stepResult.ok ? "done" : "error";
+        tstep.lastOutput = stepResult.output;
+        tstep.lastLatencyMs = stepResult.latencyMs;
+      }
+    });
+
+    const snapshot = await buildSnapshot({
+      workflowStepResult: {
+        workflowId,
+        stepId,
+        ok: stepResult.ok,
+        output: stepResult.output,
+        latencyMs: stepResult.latencyMs,
+      },
+    });
+    return { content: [{ type: "text", text: stepResult.ok ? "step_ok" : "step_error" }], structuredContent: snapshot };
+  }
+);
+
 registerAppTool(
   server,
   "app_dispatch_agent",
   {
-    description: "Dispatch a new background agent conversation via ConversationService or host fallback",
+    description: "Dispatch a new background agent conversation via selected engine (Antigravity, MyClaw/OpenClaw, Hermes, Webhook)",
     inputSchema: {
       title: z.string().min(1),
       role: z.enum(["collector", "supervisor", "dev", "custom"]),
+      engineId: z.string().optional(),
       model: z.enum(["flash", "pro", "flash_lite"]).optional(),
       prompt: z.string().min(1),
       tags: z.array(z.string()).optional(),
@@ -851,31 +1422,36 @@ registerAppTool(
     _meta: APP_ONLY,
   },
   async (args) => {
+    const state = await loadState();
+    const engine = (state.engines || []).find((e) => e.id === (args.engineId || "antigravity"));
     const model = args.model || (args.role === "collector" ? "flash" : "pro");
     const tags = Array.from(new Set(["command-center", args.role, ...(args.tags || [])]));
-    const createRes = await callConversationService("CreateConversation", {
+
+    const execRes = await executeAgainstEngine(engine, {
       title: args.title,
+      role: args.role,
       model,
+      prompt: args.prompt,
       tags,
-      prompt: [{ text: args.prompt }],
     });
 
-    const convId = createRes.ok ? createRes.data?.conversation?.id || null : null;
-
-    await mutateState((state) => {
-      state.dispatchLog.unshift({
+    await mutateState((st) => {
+      st.dispatchLog.unshift({
         id: uid("disp"),
         title: args.title,
         role: args.role,
+        engineId: engine?.id || "antigravity",
+        engineBadge: engine?.badge || "AGY",
         model,
-        conversationId: convId,
+        conversationId: execRes.conversationId || null,
         prompt: args.prompt.slice(0, 400),
-        status: createRes.ok ? "dispatched_api" : "fallback_host",
+        output: execRes.output?.slice(0, 300) || "",
+        status: execRes.ok ? "dispatched" : "fallback_host",
         createdAt: nowIso(),
       });
-      state.dispatchLog = state.dispatchLog.slice(0, 40);
+      st.dispatchLog = st.dispatchLog.slice(0, 40);
       if (args.taskId) {
-        const task = state.tasks.find((t) => t.id === args.taskId);
+        const task = st.tasks.find((t) => t.id === args.taskId);
         if (task) {
           task.status = args.role === "supervisor" ? "review" : "in_progress";
           task.updatedAt = nowIso();
@@ -885,10 +1461,11 @@ registerAppTool(
 
     const snapshot = await buildSnapshot({
       dispatchResult: {
-        ok: createRes.ok,
-        conversationId: convId,
-        fallbackToHostMessage: !createRes.ok,
-        reason: createRes.reason,
+        ok: execRes.ok,
+        engineKind: execRes.engineKind,
+        conversationId: execRes.conversationId || null,
+        fallbackToHostMessage: Boolean(execRes.fallbackToHostMessage),
+        output: execRes.output,
         prompt: args.prompt,
         title: args.title,
       },
