@@ -3,14 +3,16 @@ import {
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
 
-const app = new App({ name: "Agent Command Center", version: "2.0.0" }, {});
+const app = new App({ name: "Agent Command Center", version: "2.1.0" }, {});
 
 // ---------------------------------------------------------------------------
-// 5 Distinct Pixel Studio Themes
+// 5 Distinct Pixel Studio Themes (with swatch color + hotkey 1..5)
 // ---------------------------------------------------------------------------
 const THEMES = [
   {
     id: "obsidian-studio",
+    key: "1",
+    swatch: "#dfa96a",
     name: "深夜暖光工作室",
     en: "Cozy Obsidian",
     badge: "FLOOR 01",
@@ -22,6 +24,8 @@ const THEMES = [
   },
   {
     id: "cyber-bunker",
+    key: "2",
+    swatch: "#38e8ff",
     name: "赛博像素指挥舱",
     en: "Neon Cyber Bunker",
     badge: "SECTOR 07",
@@ -33,6 +37,8 @@ const THEMES = [
   },
   {
     id: "sunlit-atelier",
+    key: "3",
+    swatch: "#c8643c",
     name: "晨光北欧像素画室",
     en: "Sunlit Atelier",
     badge: "LOFT 03",
@@ -44,6 +50,8 @@ const THEMES = [
   },
   {
     id: "retro-guild",
+    key: "4",
+    swatch: "#e0af52",
     name: "16-Bit 像素冒险公会",
     en: "JRPG Guildhall",
     badge: "GUILD HALL",
@@ -55,6 +63,8 @@ const THEMES = [
   },
   {
     id: "gameboy-lab",
+    key: "5",
+    swatch: "#76ee8e",
     name: "复古绿幕终端实验室",
     en: "Phosphor Lab",
     badge: "LAB-88",
@@ -66,7 +76,7 @@ const THEMES = [
   },
 ];
 
-// 4 Core AI Team Characters positioned on the 4 corner desks of each diorama
+// Calibrated 4 corner desk coordinates matching generated 16:9 dioramas
 const TEAM_AGENTS = [
   {
     id: "intel",
@@ -75,7 +85,7 @@ const TEAM_AGENTS = [
     cn: "热点侦察官",
     role: "collector",
     model: "flash",
-    pos: { left: "26%", top: "33%" },
+    pos: { left: "26%", top: "28%" },
     direction: "7×24h 追踪 AI 科技开源、社媒热搜、财经异动与竞品动态，去重提炼并自动推送至情报流。",
     starters: [
       {
@@ -100,7 +110,7 @@ const TEAM_AGENTS = [
     cn: "代码监工官",
     role: "supervisor",
     model: "pro",
-    pos: { left: "74%", top: "33%" },
+    pos: { left: "78%", top: "28%" },
     direction: "盯紧所有开发 Agent 的代码改动、分支状态与单测结果，不通过自动打回并沉淀审计日志。",
     starters: [
       {
@@ -125,7 +135,7 @@ const TEAM_AGENTS = [
     cn: "前端开发伙伴",
     role: "dev",
     model: "pro",
-    pos: { left: "26%", top: "68%" },
+    pos: { left: "23%", top: "71%" },
     direction: "负责页面视觉、组件交互、响应式布局与主题皮肤打磨，完成后自动提请监工验收。",
     starters: [
       {
@@ -150,7 +160,7 @@ const TEAM_AGENTS = [
     cn: "后端架构伙伴",
     role: "dev",
     model: "pro",
-    pos: { left: "74%", top: "68%" },
+    pos: { left: "80%", top: "71%" },
     direction: "负责服务端接口、数据持久化、定时调度与外部数据源接入，保证高可靠与单测通过。",
     starters: [
       {
@@ -195,17 +205,19 @@ const SCENES = window.__THEME_SCENES__ || {};
 const ui = {
   snapshot: null,
   theme: "obsidian-studio",
-  showThemePicker: true,
-  activeTab: "radar", // radar (AI Office) | supervisor | kanban | intel
+  showThemePicker: false,
+  pureDiorama: false,
+  sfxEnabled: false,
+  paletteOpen: false,
+  paletteQuery: "",
+  activeTab: "radar", // radar (AI Office) | drafts | supervisor | kanban | intel
   selectedAgentId: "intel",
   busy: false,
   autoRefresh: false,
   autoTimer: null,
-  // Quick composer in AI Office
   composerModel: "flash",
   composerPrompt: "",
   lastFallbackPrompt: null,
-  // Sub-view toggles
   showManualReview: false,
   showNewTask: false,
   rejectingTaskId: null,
@@ -214,6 +226,44 @@ const ui = {
   showAddSource: false,
   showAddSchedule: false,
 };
+
+// Pure Web Audio 8-bit Micro-SFX (zero external assets, optional toggle)
+let audioCtx = null;
+function playSfx(kind = "click") {
+  if (!ui.sfxEnabled) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audioCtx) audioCtx = new Ctx();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = kind === "theme" ? "triangle" : "square";
+    const t = audioCtx.currentTime;
+    if (kind === "dispatch") {
+      osc.frequency.setValueAtTime(520, t);
+      osc.frequency.setValueAtTime(780, t + 0.06);
+      gain.gain.setValueAtTime(0.035, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + 0.17);
+    } else if (kind === "theme") {
+      osc.frequency.setValueAtTime(440, t);
+      osc.frequency.setValueAtTime(660, t + 0.05);
+      gain.gain.setValueAtTime(0.03, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + 0.13);
+    } else {
+      osc.frequency.setValueAtTime(620, t);
+      gain.gain.setValueAtTime(0.02, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + 0.055);
+    }
+  } catch {
+    // ignore audio block
+  }
+}
 
 function esc(str = "") {
   return String(str)
@@ -258,10 +308,10 @@ function selectAgent(agentId) {
   const ag = getSelectedAgent();
   ui.composerModel = ag.model;
   ui.composerPrompt = ag.starters[0].prompt;
+  playSfx("click");
   render();
 }
 
-// Init default composer text
 ui.composerPrompt = TEAM_AGENTS[0].starters[0].prompt;
 
 function applyStudioTheme(themeId) {
@@ -271,6 +321,7 @@ function applyStudioTheme(themeId) {
 
 async function switchStudioTheme(themeId) {
   applyStudioTheme(themeId);
+  playSfx("theme");
   render();
   const meta = getThemeMeta(themeId);
   toast(`已切换皮肤：${meta.name} (${meta.en})`, "success");
@@ -307,6 +358,7 @@ async function callTool(name, args = {}, silent = false) {
 }
 
 async function dispatchAgent({ title, role, model, prompt, tags = [], taskId }) {
+  playSfx("dispatch");
   const data = await callTool("app_dispatch_agent", {
     title,
     role,
@@ -373,14 +425,56 @@ async function openExternalUrl(url) {
 
 function agentLiveMetric(agent, snap) {
   const k = snap.kpis || {};
-  if (agent.id === "intel") {
-    return `${k.totalIntel || 0} 条情报 · ${k.hotIntel || 0} 高热`;
-  }
+  if (agent.id === "intel") return `${k.totalIntel || 0} 情报 · ${k.hotIntel || 0} 高热`;
   if (agent.id === "supervisor") {
-    return `${snap.reviews?.length || 0} 审查 · ${snap.repos?.length || 0} 仓库`;
+    const rev = snap.reviews?.length || 0;
+    const rej = k.rejectAlerts || 0;
+    return rej > 0 ? `${rej} 打回待修` : `${rev} 审查 · ${snap.repos?.length || 0} 仓`;
   }
   const devTasks = (snap.tasks || []).filter((t) => t.status === "in_progress" || t.status === "todo").length;
-  return `${devTasks} 项待办/开发中`;
+  return devTasks > 0 ? `${devTasks} 项待办/开发` : "空闲 · 待命";
+}
+
+function renderAmbientEffects() {
+  if (ui.theme === "obsidian-studio") {
+    return `
+      <div class="ambient-layer">
+        <div class="ambient-glow" style="left:51%;top:54%"></div>
+        <div class="ambient-zzz" style="left:57%;top:59%">z</div>
+        <div class="ambient-zzz z2" style="left:59%;top:56%">Z</div>
+      </div>`;
+  }
+  if (ui.theme === "cyber-bunker") {
+    return `
+      <div class="ambient-layer">
+        <div class="ambient-ping" style="left:50%;top:53%"></div>
+        <div class="ambient-ping p2" style="left:50%;top:53%"></div>
+        <div class="ambient-scan"></div>
+      </div>`;
+  }
+  if (ui.theme === "sunlit-atelier") {
+    return `
+      <div class="ambient-layer">
+        <div class="ambient-sunbeam"></div>
+        <div class="ambient-zzz" style="left:54%;top:59%;color:#665d55;text-shadow:none">z</div>
+        <div class="ambient-zzz z2" style="left:56%;top:56%;color:#665d55;text-shadow:none">Z</div>
+      </div>`;
+  }
+  if (ui.theme === "retro-guild") {
+    return `
+      <div class="ambient-layer">
+        <div class="ambient-glow" style="left:50%;top:22%;width:150px;height:110px"></div>
+        <div class="ambient-glow" style="left:50%;top:55%;width:130px;height:130px"></div>
+      </div>`;
+  }
+  if (ui.theme === "gameboy-lab") {
+    return `
+      <div class="ambient-layer">
+        <div class="ambient-ping" style="left:50%;top:53%"></div>
+        <div class="ambient-scan"></div>
+      </div>`;
+  }
+  return "";
 }
 
 // ---------------------------------------------------------------------------
@@ -392,17 +486,18 @@ function renderLeftRail(snap) {
 
   const navs = [
     { id: "radar", icon: "⊞", label: "AI Office", count: String(k.runningAgents || 0).padStart(2, "0") },
+    { id: "drafts", icon: "▤", label: "对话草稿", count: String(k.draftsCount || 0).padStart(2, "0") },
     { id: "supervisor", icon: "◎", label: "开发监工", count: String(snap.reviews?.length || 0).padStart(2, "0") },
-    { id: "kanban", icon: "▤", label: "任务看板", count: String(k.activeTasks || 0).padStart(2, "0") },
+    { id: "kanban", icon: "▦", label: "任务看板", count: String(k.activeTasks || 0).padStart(2, "0") },
     { id: "intel", icon: "✦", label: "热点情报", count: String(k.totalIntel || 0).padStart(2, "0") },
   ];
 
   return `
     <aside class="left-rail">
-      <div class="ws-box">
+      <button class="ws-box" data-action="open-palette" title="打开快捷命令面板 (Ctrl+K)">
         <span>个人工作空间</span>
-        <span class="mono" style="color:var(--ink-muted)">⌘</span>
-      </div>
+        <span class="kbd-hint">⌘K</span>
+      </button>
 
       <div>
         <div class="rail-section-label"><span>WORKSPACE</span></div>
@@ -411,10 +506,7 @@ function renderLeftRail(snap) {
             .map(
               (n) => `
             <button class="rail-item ${ui.activeTab === n.id ? "active" : ""}" data-tab="${n.id}">
-              <span class="rail-item-left">
-                <span>${n.icon}</span>
-                <span>${n.label}</span>
-              </span>
+              <span class="rail-item-left"><span>${n.icon}</span><span>${n.label}</span></span>
               <span class="rail-count">${n.count}</span>
             </button>`
             )
@@ -430,7 +522,7 @@ function renderLeftRail(snap) {
         <div class="rail-nav">
           ${TEAM_AGENTS.map(
             (ag) => `
-            <button class="rail-item ${ui.selectedAgentId === ag.id ? "active" : ""}" data-select-agent="${ag.id}">
+            <button class="rail-item ${ui.selectedAgentId === ag.id && ui.activeTab === "radar" ? "active" : ""}" data-select-agent="${ag.id}">
               <span class="rail-item-left">
                 <span class="monogram">${ag.letter}</span>
                 <span>${ag.name}</span>
@@ -444,9 +536,10 @@ function renderLeftRail(snap) {
       <div class="rail-footer">
         <div class="live-indicator">
           <span class="dot ${live ? "dot-live" : "dot-warn"}"></span>
-          <span>${live ? "已直连 Antigravity" : "本地中控持久化"}</span>
+          <span>${live ? "直连 Antigravity" : "本地中控持久化"}</span>
         </div>
-        <div class="mono">定时任务: ${k.schedulesCount || 0} · 同步 ${fmtTime(snap.meta?.updatedAt)}</div>
+        <div class="mono">快捷键: 1-5 换肤 · ⌘K 搜索</div>
+        <div class="mono">定时: ${k.schedulesCount || 0} · ${fmtTime(snap.meta?.updatedAt)}</div>
       </div>
     </aside>
   `;
@@ -456,7 +549,7 @@ function renderThemePicker() {
   return `
     <section class="theme-drawer">
       <div class="theme-drawer-head">
-        <span>🎨 选择像素工作室皮肤（5 套独立场景 + UI 风格，点击即时切换并持久化）</span>
+        <span>✦ 5 套独立像素工作室皮肤（也可按数字键 1–5 瞬间切换）</span>
         <button class="btn btn-xs" data-action="toggle-themes">收起</button>
       </div>
       <div class="theme-cards">
@@ -468,7 +561,7 @@ function renderThemePicker() {
               ${imgSrc ? `<img class="theme-thumb" src="${imgSrc}" alt="${esc(t.name)}" />` : `<div class="theme-thumb"></div>`}
               <div class="theme-card-meta">
                 <div class="theme-card-name">
-                  <span>${esc(t.name)}</span>
+                  <span>${t.key}. ${esc(t.name)}</span>
                   ${active ? `<span style="color:var(--accent)">●</span>` : ""}
                 </div>
                 <div class="theme-card-tag">${esc(t.tag)}</div>
@@ -486,43 +579,78 @@ function renderOfficeView(snap) {
   const imgSrc = SCENES[ui.theme] || "";
   const convs = snap.conversations || [];
   const dispatches = snap.dispatchLog || [];
+  const topIntel = (snap.intel || []).find((i) => i.urgency === "hot") || (snap.intel || [])[0];
+  const topReview = (snap.reviews || [])[0];
 
   return `
-    <!-- Hero Pixel Diorama Card -->
+    <!-- Hero Living Pixel Diorama Card -->
     <section class="panel">
       <div class="panel-header">
         <div class="panel-title">
           <span class="square-dot"></span>
           <span>团队办公室</span>
         </div>
-        <span style="font-size:11.5px;color:var(--ink-muted)">4 个角色 · 像素视觉层 · 点击工位切换</span>
+        <div class="row" style="gap:6px">
+          <span style="font-size:11.5px;color:var(--ink-muted)">4 个角色 · 实时视觉层</span>
+          <button class="btn btn-xs" data-action="toggle-pure">
+            ${ui.pureDiorama ? "显示工位标签" : "纯净视野"}
+          </button>
+        </div>
       </div>
 
       <div class="diorama-frame">
         ${imgSrc ? `<img class="diorama-img" src="${imgSrc}" alt="${esc(tm.name)}" />` : ""}
+        ${renderAmbientEffects()}
+
         <div class="diorama-overlay-top">
           <span class="diorama-chip">FOX STUDIO · ${esc(tm.badge)}</span>
-          <span class="diorama-chip">${esc(tm.name)}</span>
+          <button class="diorama-chip diorama-chip-btn" data-action="toggle-themes">
+            ✦ ${esc(tm.name)} ▾
+          </button>
         </div>
 
-        ${TEAM_AGENTS.map((member) => {
-          const active = ui.selectedAgentId === member.id;
-          return `
-            <button class="desk-hotspot ${active ? "active" : ""}"
-                    style="left:${member.pos.left};top:${member.pos.top}"
-                    data-select-agent="${member.id}"
-                    title="${esc(member.cn)} — ${esc(agentLiveMetric(member, snap))}">
-              <span class="dot ${active ? "dot-live" : "dot-warn"}"></span>
-              <span>${member.name}</span>
-            </button>`;
-        }).join("")}
+        ${
+          !ui.pureDiorama
+            ? TEAM_AGENTS.map((member) => {
+                const active = ui.selectedAgentId === member.id;
+                return `
+                  <button class="desk-hotspot ${active ? "active" : ""}"
+                          style="left:${member.pos.left};top:${member.pos.top}"
+                          data-select-agent="${member.id}">
+                    <span class="hotspot-top">
+                      <span class="dot ${active ? "dot-live" : "dot-warn"}"></span>
+                      <span>${member.name}</span>
+                    </span>
+                    <span class="hotspot-sub">${esc(agentLiveMetric(member, snap))}</span>
+                  </button>`;
+              }).join("")
+            : ""
+        }
 
         <div class="diorama-overlay-bottom">
           <span class="diorama-chip">${esc(tm.mood)}</span>
+          <span class="diorama-chip">KEY 1-5 切皮肤</span>
         </div>
       </div>
 
-      <!-- 4 Role Cards right below the Diorama -->
+      <!-- Live Activity Ticker -->
+      ${
+        topIntel
+          ? `<div class="live-ticker" data-tab="intel">
+              <span class="badge badge-danger">LIVE 情报</span>
+              <span class="ticker-text">${esc(topIntel.title)}</span>
+              <span style="color:var(--ink-muted);font-size:11px">查看全部 (${snap.kpis?.totalIntel || 0}) ↗</span>
+            </div>`
+          : topReview
+          ? `<div class="live-ticker" data-tab="supervisor">
+              <span class="badge badge-success">监工动态</span>
+              <span class="ticker-text">${esc(topReview.agentName)} — ${esc(topReview.summary)}</span>
+              <span style="color:var(--ink-muted);font-size:11px">监工面板 ↗</span>
+            </div>`
+          : ""
+      }
+
+      <!-- 4 Character Cards below Diorama -->
       <div class="char-grid">
         ${TEAM_AGENTS.map((member) => {
           const active = ui.selectedAgentId === member.id;
@@ -538,7 +666,7 @@ function renderOfficeView(snap) {
       </div>
     </section>
 
-    <!-- Bottom Quick Command Composer Card (exact reference rhythm) -->
+    <!-- Bottom Quick Command & Draft Composer Card -->
     <section class="panel stack">
       <div class="panel-header" style="margin-bottom:0">
         <div class="row">
@@ -556,12 +684,12 @@ function renderOfficeView(snap) {
       </div>
 
       <textarea id="inp-composer-prompt" class="textarea" rows="3"
-        placeholder="输入想派发给 ${esc(ag.name)} 的任务指令…">${esc(ui.composerPrompt)}</textarea>
+        placeholder="输入想派发给 ${esc(ag.name)} 的任务指令，或先存为草稿…">${esc(ui.composerPrompt)}</textarea>
 
       <div class="row" style="justify-content:space-between">
-        <span style="font-size:11.5px;color:var(--ink-muted)">执行结果会自动回写中控台情报流 / 监工日志 / 看板</span>
+        <span style="font-size:11.5px;color:var(--ink-muted)">结果自动回写中控台情报流 / 监工日志 / 任务看板</span>
         <div class="row">
-          <button class="btn btn-xs" data-tab="${ag.targetTab}">进入专项面板 ↗</button>
+          <button class="btn" data-action="save-draft" ${ui.busy ? "disabled" : ""}>保存草稿</button>
           <button class="btn btn-primary" data-action="submit-composer" ${ui.busy ? "disabled" : ""}>
             派发给 ${esc(ag.name)} ↗
           </button>
@@ -572,7 +700,7 @@ function renderOfficeView(snap) {
         ui.lastFallbackPrompt
           ? `<div class="fallback-box">
               <div class="row" style="justify-content:space-between;margin-bottom:6px">
-                <strong style="font-size:12px">已生成派发指令（全屏视图请一键复制，或从右侧面板直接派发）</strong>
+                <strong style="font-size:12px">已生成派发指令（点击复制或从右侧面板直接启动）</strong>
                 <button class="btn btn-xs" data-action="copy-fallback">复制指令</button>
               </div>
               <div class="code-box" style="margin:0">${esc(ui.lastFallbackPrompt.prompt)}</div>
@@ -586,13 +714,13 @@ function renderOfficeView(snap) {
       <div class="panel">
         <div class="panel-header">
           <div class="panel-title"><span class="square-dot"></span><span>实时活跃 Agent 雷达</span></div>
-          <span class="badge ${snap.meta?.liveApiConnected ? "badge-success" : "badge-muted"}">
+          <span class="badge ${snap.meta?.liveApiConnected ? "badge-success" : ""}">
             ${snap.meta?.liveApiConnected ? `${convs.length} 会话` : "本地记录"}
           </span>
         </div>
         ${
           convs.length > 0
-            ? `<div class="list" style="max-height:200px;overflow:auto">
+            ? `<div class="list" style="max-height:190px;overflow:auto">
                 ${convs
                   .map((c) => {
                     const running = c.runState === "RUN_STATE_RUNNING";
@@ -607,7 +735,7 @@ function renderOfficeView(snap) {
                   })
                   .join("")}
               </div>`
-            : `<div class="empty-state">暂无运行中会话 · 在上方派发指令即可拉起后台 Agent。</div>`
+            : `<div class="empty-state">暂无运行中会话 · 在上方派发即可拉起后台 Agent。</div>`
         }
       </div>
 
@@ -618,7 +746,7 @@ function renderOfficeView(snap) {
         </div>
         ${
           dispatches.length > 0
-            ? `<div class="list" style="max-height:200px;overflow:auto">
+            ? `<div class="list" style="max-height:190px;overflow:auto">
                 ${dispatches
                   .map(
                     (d) => `
@@ -635,6 +763,43 @@ function renderOfficeView(snap) {
             : `<div class="empty-state">暂无派发记录。</div>`
         }
       </div>
+    </section>
+  `;
+}
+
+function renderDraftsTab(snap) {
+  const drafts = snap.drafts || [];
+  return `
+    <section class="panel stack">
+      <div class="panel-header" style="margin-bottom:0">
+        <div class="panel-title"><span class="square-dot"></span><span>对话草稿箱（可复用指令模板）</span></div>
+        <span class="badge">${drafts.length} 条草稿</span>
+      </div>
+      ${
+        drafts.length > 0
+          ? `<div class="list">
+              ${drafts
+                .map(
+                  (d) => `
+                <div class="item-card">
+                  <div class="item-head">
+                    <div class="row">
+                      <span class="badge badge-info">${esc(d.agentName)}</span>
+                      <span class="badge">${esc(d.model || "flash")}</span>
+                      <span class="item-meta" style="margin:0">${fmtTime(d.createdAt)}</span>
+                    </div>
+                    <div class="row">
+                      <button class="btn btn-xs btn-primary" data-load-draft="${esc(d.id)}">载入到编辑器</button>
+                      <button class="btn btn-xs btn-danger" data-del-draft="${esc(d.id)}">删除</button>
+                    </div>
+                  </div>
+                  <div class="item-body" style="white-space:pre-wrap">${esc(d.prompt)}</div>
+                </div>`
+                )
+                .join("")}
+            </div>`
+          : `<div class="empty-state">还没有保存任何草稿。回到 <strong>AI Office</strong> 底部输入框写好常用指令后点「保存草稿」，就会沉淀到这里随时复用。</div>`
+      }
     </section>
   `;
 }
@@ -661,7 +826,7 @@ function renderRightInspector(snap) {
       </div>
 
       <div class="item-card" style="padding:8px 10px">
-        <div style="font-size:11px;color:var(--ink-muted)">当前工作量</div>
+        <div style="font-size:11px;color:var(--ink-muted)">当前状态</div>
         <div style="font-weight:700;margin-top:2px;color:var(--accent)">${esc(metric)}</div>
       </div>
 
@@ -688,7 +853,7 @@ function renderRightInspector(snap) {
           立即派发 ${esc(ag.name)} ↗
         </button>
         <button class="btn" style="width:100%" data-tab="${ag.targetTab}">
-          打开对应专项面板
+          进入对应专项面板
         </button>
       </div>
     </aside>
@@ -707,7 +872,7 @@ function renderSupervisorTab(snap) {
         </div>
         <form id="form-add-repo" class="form-grid">
           <input id="inp-repo-name" class="input" placeholder="仓库别名（可选）" />
-          <input id="inp-repo-path" class="input" placeholder="本地 Git 仓库路径，如 D:\\work\\app" required />
+          <input id="inp-repo-path" class="input" placeholder="本地 Git 路径，如 D:\\work\\app" required />
           <button type="submit" class="btn btn-primary" ${ui.busy ? "disabled" : ""}>+ 添加并扫描</button>
         </form>
         ${
@@ -1072,6 +1237,67 @@ function renderIntelTab(snap) {
   `;
 }
 
+function getPaletteCommands() {
+  const cmds = [
+    ...THEMES.map((t) => ({
+      id: `theme:${t.id}`,
+      label: `切换皮肤 · ${t.name} (${t.en})`,
+      hint: `快捷键 ${t.key}`,
+      run: () => switchStudioTheme(t.id),
+    })),
+    ...TEAM_AGENTS.map((a) => ({
+      id: `agent:${a.id}`,
+      label: `聚焦角色 · ${a.name} (${a.cn})`,
+      hint: "AI TEAM",
+      run: () => { ui.activeTab = "radar"; selectAgent(a.id); },
+    })),
+    { id: "act:feeds", label: "立即抓取全部实时热点情报源", hint: "INTEL", run: () => { ui.activeTab = "intel"; callTool("app_refresh_feeds", { category: "all" }); } },
+    { id: "act:refresh", label: "同步刷新中控台全部数据", hint: "SYNC", run: () => callTool("app_refresh_state").then(() => toast("已同步", "success")) },
+    { id: "act:pure", label: ui.pureDiorama ? "显示像素办公室工位标签" : "切换像素办公室纯净视野", hint: "VIEW", run: () => { ui.pureDiorama = !ui.pureDiorama; render(); } },
+    { id: "act:sfx", label: ui.sfxEnabled ? "关闭 8-bit 交互音效" : "开启 8-bit 交互音效", hint: "SFX", run: () => { ui.sfxEnabled = !ui.sfxEnabled; playSfx("theme"); toast(ui.sfxEnabled ? "8-bit 音效已开启" : "音效已静音", "info"); render(); } },
+    { id: "nav:supervisor", label: "前往 · 开发监工面板", hint: "TAB", run: () => { ui.activeTab = "supervisor"; render(); } },
+    { id: "nav:kanban", label: "前往 · 任务流转看板", hint: "TAB", run: () => { ui.activeTab = "kanban"; render(); } },
+    { id: "nav:drafts", label: "前往 · 对话草稿箱", hint: "TAB", run: () => { ui.activeTab = "drafts"; render(); } },
+  ];
+  const q = ui.paletteQuery.trim().toLowerCase();
+  return q ? cmds.filter((c) => c.label.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q)) : cmds;
+}
+
+function renderPalette() {
+  if (!ui.paletteOpen) return "";
+  const items = getPaletteCommands();
+  return `
+    <div class="palette-backdrop" id="palette-backdrop">
+      <div class="palette-box">
+        <div class="palette-input-wrap">
+          <span style="color:var(--accent)">⌘</span>
+          <input id="palette-input" class="palette-input" placeholder="搜索皮肤、Agent、面板或快捷操作…" value="${esc(ui.paletteQuery)}" />
+          <span class="kbd-hint">ESC</span>
+        </div>
+        <div class="palette-list">
+          ${
+            items.length
+              ? items
+                  .map(
+                    (c, idx) => `
+                  <button class="palette-item" data-palette-idx="${idx}">
+                    <span>${esc(c.label)}</span>
+                    <span class="kbd-hint">${esc(c.hint)}</span>
+                  </button>`
+                  )
+                  .join("")
+              : `<div class="empty-state" style="border:none">未找到匹配指令</div>`
+          }
+        </div>
+        <div class="palette-foot">
+          <span>支持直接按数字键 1–5 秒切皮肤</span>
+          <span>点击执行</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function render() {
   const root = document.getElementById("root");
   if (!root) return;
@@ -1085,6 +1311,7 @@ function render() {
 
   let mainBody = "";
   if (isOffice) mainBody = renderOfficeView(ui.snapshot);
+  else if (ui.activeTab === "drafts") mainBody = renderDraftsTab(ui.snapshot);
   else if (ui.activeTab === "supervisor") mainBody = renderSupervisorTab(ui.snapshot);
   else if (ui.activeTab === "kanban") mainBody = renderKanbanTab(ui.snapshot);
   else if (ui.activeTab === "intel") mainBody = renderIntelTab(ui.snapshot);
@@ -1100,13 +1327,21 @@ function render() {
             <div class="hero-sub">${esc(tm.subtitle)}</div>
           </div>
           <div class="header-tools">
+            <div class="swatch-bar" title="一键秒切 5 套像素皮肤（或按 1-5 键）">
+              ${THEMES.map(
+                (t) => `<button class="swatch-dot ${ui.theme === t.id ? "active" : ""}" style="background:${t.swatch}" data-set-theme="${t.id}" title="${t.key}. ${esc(t.name)}"></button>`
+              ).join("")}
+            </div>
             <button class="btn ${ui.showThemePicker ? "btn-primary" : ""}" data-action="toggle-themes">
-              ✦ 皮肤切换 (${esc(tm.name)})
+              ✦ 皮肤画廊
+            </button>
+            <button class="btn" data-action="toggle-sfx" title="开关 8-bit 复古交互音效">
+              ${ui.sfxEnabled ? "🔊" : "🔇"}
             </button>
             <button class="btn ${ui.autoRefresh ? "btn-success" : ""}" data-action="toggle-auto">
-              ${ui.autoRefresh ? "● 10s 轮询" : "○ 轮询"}
+              ${ui.autoRefresh ? "● 10s" : "○ 轮询"}
             </button>
-            <button class="btn" data-action="refresh" ${ui.busy ? "disabled" : ""}>↻ 刷新</button>
+            <button class="btn" data-action="refresh" ${ui.busy ? "disabled" : ""}>↻</button>
           </div>
         </header>
 
@@ -1115,14 +1350,23 @@ function render() {
       </main>
       ${isOffice ? renderRightInspector(ui.snapshot) : ""}
     </div>
+    ${renderPalette()}
   `;
   bindEvents();
+  if (ui.paletteOpen) {
+    const inp = document.getElementById("palette-input");
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  }
 }
 
 function bindEvents() {
   document.querySelectorAll("[data-tab]").forEach((el) => {
     el.addEventListener("click", () => {
       ui.activeTab = el.getAttribute("data-tab");
+      playSfx("click");
       render();
     });
   });
@@ -1134,9 +1378,53 @@ function bindEvents() {
     });
   });
 
-  document.querySelector('[data-action="toggle-themes"]')?.addEventListener("click", () => {
-    ui.showThemePicker = !ui.showThemePicker;
+  document.querySelectorAll('[data-action="toggle-themes"]').forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ui.showThemePicker = !ui.showThemePicker;
+      playSfx("click");
+      render();
+    });
+  });
+
+  document.querySelector('[data-action="toggle-pure"]')?.addEventListener("click", () => {
+    ui.pureDiorama = !ui.pureDiorama;
+    playSfx("click");
     render();
+  });
+
+  document.querySelector('[data-action="toggle-sfx"]')?.addEventListener("click", () => {
+    ui.sfxEnabled = !ui.sfxEnabled;
+    if (ui.sfxEnabled) playSfx("theme");
+    toast(ui.sfxEnabled ? "已开启 8-bit 交互音效" : "已静音", "info");
+    render();
+  });
+
+  document.querySelector('[data-action="open-palette"]')?.addEventListener("click", () => {
+    ui.paletteOpen = true;
+    ui.paletteQuery = "";
+    render();
+  });
+
+  document.getElementById("palette-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "palette-backdrop") {
+      ui.paletteOpen = false;
+      render();
+    }
+  });
+
+  document.getElementById("palette-input")?.addEventListener("input", (e) => {
+    ui.paletteQuery = e.target.value;
+    render();
+  });
+
+  document.querySelectorAll("[data-palette-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.getAttribute("data-palette-idx"));
+      const cmd = getPaletteCommands()[idx];
+      ui.paletteOpen = false;
+      ui.paletteQuery = "";
+      if (cmd) cmd.run();
+    });
   });
 
   document.querySelectorAll("[data-set-theme]").forEach((btn) => {
@@ -1155,6 +1443,41 @@ function bindEvents() {
 
   document.getElementById("inp-composer-prompt")?.addEventListener("input", (e) => {
     ui.composerPrompt = e.target.value;
+  });
+
+  document.querySelector('[data-action="save-draft"]')?.addEventListener("click", async () => {
+    const ag = getSelectedAgent();
+    if (!ui.composerPrompt.trim()) {
+      toast("草稿内容不能为空", "warn");
+      return;
+    }
+    const ok = await callTool("app_save_draft", {
+      agentId: ag.id,
+      agentName: ag.name,
+      model: ui.composerModel,
+      prompt: ui.composerPrompt.trim(),
+    });
+    if (ok) toast("已保存到「对话草稿」", "success");
+  });
+
+  document.querySelectorAll("[data-load-draft]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-load-draft");
+      const draft = (ui.snapshot?.drafts || []).find((d) => d.id === id);
+      if (!draft) return;
+      ui.selectedAgentId = TEAM_AGENTS.some((a) => a.id === draft.agentId) ? draft.agentId : "intel";
+      ui.composerModel = draft.model || "flash";
+      ui.composerPrompt = draft.prompt;
+      ui.activeTab = "radar";
+      toast("已载入草稿到 AI Office 编辑器", "success");
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-del-draft]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await callTool("app_delete_draft", { draftId: btn.getAttribute("data-del-draft") });
+    });
   });
 
   document.querySelector('[data-action="submit-composer"]')?.addEventListener("click", () => {
@@ -1179,8 +1502,9 @@ function bindEvents() {
       const st = ag.starters[idx];
       if (!st) return;
       ui.composerPrompt = st.prompt;
+      playSfx("click");
       render();
-      toast(`已填入「${st.label}」指令，点下方按钮即可派发`, "info");
+      toast(`已填入「${st.label}」指令`, "info");
     });
   });
 
@@ -1484,12 +1808,36 @@ function bindEvents() {
   });
 }
 
+// Global Keyboard Shortcuts (Ctrl+K / ⌘K palette, ESC close, 1-5 instant theme swap)
+window.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    ui.paletteOpen = !ui.paletteOpen;
+    ui.paletteQuery = "";
+    render();
+    return;
+  }
+  if (e.key === "Escape" && ui.paletteOpen) {
+    ui.paletteOpen = false;
+    render();
+    return;
+  }
+  const tag = (e.target?.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+    const match = THEMES.find((t) => t.key === e.key);
+    if (match) {
+      switchStudioTheme(match.id);
+    }
+  }
+});
+
 // ---------------------------------------------------------------------------
 // MCP Apps Lifecycle
 // ---------------------------------------------------------------------------
 app.ontoolinput = (params) => {
   const tab = params?.arguments?.tab;
-  if (tab && ["radar", "supervisor", "kanban", "intel"].includes(tab)) {
+  if (tab && ["radar", "drafts", "supervisor", "kanban", "intel"].includes(tab)) {
     ui.activeTab = tab;
   }
 };

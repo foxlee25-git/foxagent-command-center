@@ -48,6 +48,7 @@ function defaultState() {
     version: 1,
     theme: "obsidian-studio",
     repos: [],
+    drafts: [],
     tasks: [
       {
         id: uid("task"),
@@ -470,9 +471,11 @@ async function buildSnapshot(extra = {}) {
       totalIntel: state.intel.length,
       hotIntel: hotIntelCount,
       schedulesCount: schedules.length,
+      draftsCount: (state.drafts || []).length,
     },
     conversations: conversations.items.slice(0, 30),
     dispatchLog: state.dispatchLog.slice(0, 20),
+    drafts: (state.drafts || []).slice(0, 30),
     repos: state.repos.slice(0, 15),
     tasks: state.tasks.slice(0, 60),
     reviews: state.reviews.slice(0, 40),
@@ -781,6 +784,54 @@ registerAppTool(
     });
     const snapshot = await buildSnapshot();
     return { content: [{ type: "text", text: `theme_${theme}` }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_save_draft",
+  {
+    description: "Save a reusable command/prompt draft for an agent",
+    inputSchema: {
+      agentId: z.string().min(1),
+      agentName: z.string().min(1),
+      model: z.string().optional(),
+      prompt: z.string().min(1),
+    },
+    _meta: APP_ONLY,
+  },
+  async ({ agentId, agentName, model, prompt }) => {
+    await mutateState((state) => {
+      if (!Array.isArray(state.drafts)) state.drafts = [];
+      state.drafts.unshift({
+        id: uid("draft"),
+        agentId,
+        agentName,
+        model: model || "flash",
+        prompt: prompt.trim(),
+        createdAt: nowIso(),
+      });
+      state.drafts = state.drafts.slice(0, 40);
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "draft_saved" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_delete_draft",
+  {
+    description: "Delete a saved prompt draft",
+    inputSchema: { draftId: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ draftId }) => {
+    await mutateState((state) => {
+      state.drafts = (state.drafts || []).filter((d) => d.id !== draftId);
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "draft_deleted" }], structuredContent: snapshot };
   }
 );
 
