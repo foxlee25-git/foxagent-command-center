@@ -223,8 +223,9 @@ const KANBAN_COLS = [
 
 const ENGINE_ICONS = {
   hosted_cloud: { icon: "☁️", label: "Fox Cloud", cls: "badge-info" },
+  easyclaw: { icon: "🦞", label: "EasyClaw", cls: "badge-success" },
   antigravity: { icon: "⚡", label: "AGY", cls: "badge-info" },
-  openclaw: { icon: "🦞", label: "MyClaw", cls: "badge-warn" },
+  openclaw: { icon: "🦞", label: "OpenClaw", cls: "badge-warn" },
   hermes: { icon: "🪽", label: "Hermes", cls: "badge-success" },
   webhook: { icon: "🔗", label: "Webhook", cls: "badge-muted" },
 };
@@ -1733,7 +1734,34 @@ function renderEnginesTab(snap) {
                 <div style="font-size:11.5px;color:var(--ink-dim)">${esc(eng.note)}</div>
 
                 ${
-                  eng.kind !== "antigravity"
+                  eng.kind === "easyclaw"
+                    ? (() => {
+                        const ec = snap.meta?.easyclaw || {};
+                        const ecAgents = ec.agents || [];
+                        return `<div class="item-card stack" style="gap:7px;padding:9px 10px">
+                          <div class="row" style="justify-content:space-between;font-size:11.5px">
+                            <span>本机网关：<span class="mono">127.0.0.1:${ec.port || 10089}</span></span>
+                            <span class="badge ${ec.mcpLinked ? "badge-success" : "badge-warn"}">
+                              ${ec.mcpLinked ? "● MCP 已双向挂载" : "○ 未挂载 MCP（下方一键写入）"}
+                            </span>
+                          </div>
+                          <div>
+                            <label class="field-label">默认调用的 EasyClaw 角色（已自动发现 ${ecAgents.length} 个）</label>
+                            <select class="select" name="agentId">
+                              ${
+                                ecAgents.length
+                                  ? ecAgents
+                                      .map(
+                                        (a) => `<option value="${esc(a.id)}" ${eng.agentId === a.id ? "selected" : ""}>🦞 ${esc(a.name)} (${esc(a.id)})</option>`
+                                      )
+                                      .join("")
+                                  : `<option value="main">main</option>`
+                              }
+                            </select>
+                          </div>
+                        </div>`;
+                      })()
+                    : eng.kind !== "antigravity" && eng.kind !== "hosted_cloud"
                     ? `<div>
                         <label class="field-label">Gateway Endpoint URL</label>
                         <input class="input mono" name="endpoint" value="${esc(eng.endpoint)}" placeholder="http://127.0.0.1:..." />
@@ -1749,7 +1777,11 @@ function renderEnginesTab(snap) {
                         </div>
                       </div>`
                     : `<div class="item-card" style="padding:8px 10px;font-size:11.5px;color:var(--ink-dim)">
-                        当前通过本机 Antigravity ConversationService 自动桥接，无需手动填写 Token。
+                        ${
+                          eng.kind === "hosted_cloud"
+                            ? "统一海外 OpenRouter / Credits 托管网关，点击「配置 Key / 点数」管理。"
+                            : "当前通过本机 Antigravity ConversationService 自动桥接，无需手动填写 Token。"
+                        }
                       </div>`
                 }
 
@@ -1779,12 +1811,12 @@ function renderEnginesTab(snap) {
       <section class="two-col">
         <div class="panel stack">
           <div class="panel-header" style="margin-bottom:0">
-            <div class="panel-title"><span>🦞 MyClaw / OpenClaw 反向接入 (openclaw.json)</span></div>
+            <div class="panel-title"><span>🦞 EasyClaw / OpenClaw 反向接入 (mcp-config.json)</span></div>
             <button class="btn btn-xs" data-copy-snippet="openclaw">复制 JSON</button>
           </div>
           <form id="form-link-claw" class="row" style="gap:6px">
-            <input id="inp-claw-cfg-path" class="input mono" style="flex:1" value="${esc(ui.detectedClawPath || "~/.myclaw/openclaw.json")}" placeholder="填入你的 myclaw/openclaw 配置文件绝对路径" />
-            <button type="submit" class="btn btn-xs btn-primary" ${ui.busy ? "disabled" : ""}>🔗 一键写入 MCP</button>
+            <input id="inp-claw-cfg-path" class="input mono" style="flex:1" value="${esc(ui.detectedClawPath || snap.meta?.easyclaw?.mcpConfigPath || "~/.easyclaw/mcp-config.json")}" placeholder="填入你的 EasyClaw mcp-config.json 路径" />
+            <button type="submit" class="btn btn-xs btn-primary" ${ui.busy ? "disabled" : ""}>🔗 一键写入 EasyClaw MCP</button>
           </form>
           <div id="snippet-openclaw" class="code-box" style="margin:0;max-height:190px">${esc(openclawSnippet)}</div>
         </div>

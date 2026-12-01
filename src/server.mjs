@@ -56,6 +56,7 @@ const SIDECARS_DIR = path.join(os.homedir(), ".gemini", "config", "sidecars");
 const USER_SKILLS_DIR = path.join(os.homedir(), ".gemini", "config", "skills");
 const USER_PLUGINS_DIR = path.join(os.homedir(), ".gemini", "config", "plugins");
 const BUILTIN_SKILLS_DIR = path.join(os.homedir(), ".gemini", "antigravity", "builtin", "skills");
+const EASYCLAW_DIR = path.join(os.homedir(), ".easyclaw");
 
 function uid(prefix = "id") {
   return `${prefix}_${crypto.randomBytes(4).toString("hex")}`;
@@ -81,6 +82,21 @@ function defaultEngines() {
       lastLatencyMs: null,
       lastCheckedAt: null,
       note: "零配置海外托管入口：支持 Credits 能量点扣费 + OpenRouter 智能路由，直接返回结构化结果卡片。",
+    },
+    {
+      id: "easyclaw",
+      name: "EasyClaw 本机直连 (Gateway + CLI)",
+      kind: "easyclaw",
+      badge: "EASYCLAW",
+      endpoint: "http://127.0.0.1:10089",
+      token: "",
+      agentId: "main",
+      model: "",
+      enabled: true,
+      lastStatus: "unconfigured",
+      lastLatencyMs: null,
+      lastCheckedAt: null,
+      note: "原生直连本机 EasyClaw 网关 (127.0.0.1:10089) 与 easyclawcli，可直接调用你的股票大师、白毛股神、Serenity、RPA 等全部 Agent！",
     },
     {
       id: "antigravity",
@@ -369,6 +385,10 @@ async function loadState() {
     if (!engines.some((e) => e.id === "hosted_cloud")) {
       engines.unshift(def.engines[0]);
     }
+    if (!engines.some((e) => e.id === "easyclaw")) {
+      const ecDefault = def.engines.find((e) => e.id === "easyclaw");
+      if (ecDefault) engines.splice(1, 0, ecDefault);
+    }
     return {
       ...def,
       ...parsed,
@@ -617,9 +637,12 @@ async function discoverAllSkills(state) {
   const all = [];
   all.push(...(await scanSkillsFromDir(USER_SKILLS_DIR, "user")));
 
-  // Auto-discover skills from MyClaw / OpenClaw / Hermes / Claude Code installations
+  // Auto-discover skills from EasyClaw / MyClaw / OpenClaw / Hermes / Claude Code installations
   const home = os.homedir();
   const externalSkillRoots = [
+    { dir: path.join(EASYCLAW_DIR, "skills"), scope: "claw", label: "EasyClaw" },
+    { dir: path.join(EASYCLAW_DIR, "bundled-skills"), scope: "claw", label: "EasyClaw" },
+    { dir: path.join(EASYCLAW_DIR, "workspace", "skills"), scope: "claw", label: "EasyClaw" },
     { dir: path.join(home, ".myclaw", "skills"), scope: "claw", label: "MyClaw" },
     { dir: path.join(home, ".myclaw", "workspace", "skills"), scope: "claw", label: "MyClaw" },
     { dir: path.join(home, ".openclaw", "skills"), scope: "claw", label: "OpenClaw" },
@@ -627,6 +650,20 @@ async function discoverAllSkills(state) {
     { dir: path.join(home, ".hermes", "skills"), scope: "hermes", label: "Hermes" },
     { dir: path.join(home, ".claude", "skills"), scope: "user", label: "Claude" },
   ];
+  try {
+    const ecEntries = await fs.readdir(EASYCLAW_DIR, { withFileTypes: true });
+    for (const ent of ecEntries) {
+      if (ent.isDirectory() && ent.name.startsWith("workspace-")) {
+        externalSkillRoots.push({
+          dir: path.join(EASYCLAW_DIR, ent.name, "skills"),
+          scope: "claw",
+          label: `EasyClaw/${ent.name.replace(/^workspace-/, "")}`,
+        });
+      }
+    }
+  } catch {
+    // EasyClaw dir may not exist
+  }
   for (const root of externalSkillRoots) {
     all.push(...(await scanSkillsFromDir(root.dir, root.scope, root.label)));
   }
@@ -797,11 +834,66 @@ async function scanGitRepo(repoPath) {
 // ---------------------------------------------------------------------------
 // Build full console snapshot (capped well below 1 MiB)
 // ---------------------------------------------------------------------------
+async function inspectLocalEasyClaw() {
+  const cfgPath = path.join(EASYCLAW_DIR, "easyclaw.json");
+  const cliPath = path.join(EASYCLAW_DIR, "easyclawcli.cmd");
+  const mcpPath = path.join(EASYCLAW_DIR, "mcp-config.json");
+  try {
+    const raw = await fs.readFile(cfgPath, "utf-8");
+    const cfg = JSON.parse(raw);
+    const port = cfg.gateway?.port || 10089;
+    const agents = (cfg.agents?.list || []).map((a) => ({
+      id: a.id,
+      name: a.name || a.id,
+      isDefault: Boolean(a.default),
+    }));
+    let online = false;
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/health`, {
+        signal: AbortSignal.timeout(1200),
+      });
+      online = r.ok;
+    } catch {
+      online = false;
+    }
+    let mcpLinked = false;
+    try {
+      const mcpRaw = await fs.readFile(mcpPath, "utf-8");
+      const mcpCfg = JSON.parse(mcpRaw);
+      mcpLinked = Boolean(mcpCfg?.mcpServers?.["agent-command-center"]);
+    } catch {
+      mcpLinked = false;
+    }
+    return {
+      installed: true,
+      online,
+      port,
+      cliPath,
+      configPath: cfgPath,
+      mcpConfigPath: mcpPath,
+      mcpLinked,
+      agents,
+    };
+  } catch {
+    return {
+      installed: false,
+      online: false,
+      port: 10089,
+      cliPath,
+      configPath: cfgPath,
+      mcpConfigPath: mcpPath,
+      mcpLinked: false,
+      agents: [],
+    };
+  }
+}
+
 async function buildSnapshot(extra = {}) {
-  const [state, conversations, schedules] = await Promise.all([
+  const [state, conversations, schedules, easyclaw] = await Promise.all([
     loadState(),
     fetchLiveConversations(),
     listSchedules(),
+    inspectLocalEasyClaw(),
   ]);
   const skills = await discoverAllSkills(state);
   const runningCount = conversations.items.filter(
@@ -826,6 +918,7 @@ async function buildSnapshot(extra = {}) {
       theme: state.theme || "obsidian-studio",
       liveApiConnected: conversations.connected,
       liveApiReason: conversations.reason,
+      easyclaw,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai",
     },
     kpis: {
@@ -863,6 +956,8 @@ async function buildSnapshot(extra = {}) {
     skills: skills.slice(0, 60),
     engines: (state.engines || []).map((e) => ({
       ...e,
+      lastStatus: e.kind === "easyclaw" ? (easyclaw.online ? "ready" : easyclaw.installed ? "offline" : "unconfigured") : e.lastStatus,
+      endpoint: e.kind === "easyclaw" && easyclaw.installed ? `http://127.0.0.1:${easyclaw.port}` : e.endpoint,
       hasToken: Boolean(e.token),
       token: e.token ? "••••••••" : "",
     })),
@@ -1356,6 +1451,87 @@ async function executeAgainstEngine(engine, { title, prompt, model, role, tags }
     };
   }
 
+  if (engine?.kind === "easyclaw") {
+    const ec = await inspectLocalEasyClaw();
+    if (!ec.installed) {
+      return {
+        ok: false,
+        engineKind: "easyclaw",
+        output: `未在本机检测到 EasyClaw (${EASYCLAW_DIR})`,
+        latencyMs: Date.now() - started,
+      };
+    }
+    const targetAgent = engine.agentId || "main";
+    try {
+      const cliArgs = [
+        "/c",
+        ec.cliPath,
+        "agent",
+        "--agent",
+        targetAgent,
+        "--message",
+        prompt,
+        "--json",
+        "--timeout",
+        "120",
+      ];
+      const { stdout, stderr } = await execFileAsync("cmd.exe", cliArgs, {
+        cwd: EASYCLAW_DIR,
+        timeout: 125000,
+        windowsHide: true,
+        maxBuffer: 4 * 1024 * 1024,
+      });
+      const combined = (stdout || "").trim() || (stderr || "").trim();
+      // Extract last JSON object if EasyClaw prints [EnterpriseResources] prelude before JSON
+      let outputText = combined;
+      const jsonStart = combined.indexOf("{");
+      if (jsonStart >= 0) {
+        const tail = combined.slice(jsonStart);
+        // Find outermost balanced JSON or try last JSON block
+        try {
+          const parsed = JSON.parse(tail);
+          outputText =
+            parsed?.reply ||
+            parsed?.text ||
+            parsed?.output ||
+            parsed?.message?.content ||
+            parsed?.result?.payloads?.map((p) => p.text).filter(Boolean).join("\n\n") ||
+            parsed?.payloads?.map((p) => p.text).filter(Boolean).join("\n\n") ||
+            JSON.stringify(parsed, null, 2);
+        } catch {
+          // Try parsing from last line starting with {
+          const idx = combined.lastIndexOf("\n{");
+          if (idx >= 0) {
+            try {
+              const parsed = JSON.parse(combined.slice(idx + 1));
+              outputText =
+                parsed?.reply ||
+                parsed?.text ||
+                parsed?.result?.payloads?.map((p) => p.text).filter(Boolean).join("\n\n") ||
+                parsed?.payloads?.map((p) => p.text).filter(Boolean).join("\n\n") ||
+                JSON.stringify(parsed, null, 2);
+            } catch {
+              // keep raw output
+            }
+          }
+        }
+      }
+      return {
+        ok: true,
+        engineKind: "easyclaw",
+        output: String(outputText).slice(0, 4000) || `EasyClaw (${targetAgent}) 执行完成`,
+        latencyMs: Date.now() - started,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        engineKind: "easyclaw",
+        output: `调用 EasyClaw (${targetAgent}) 失败: ${(err?.stderr || err?.stdout || err?.message || "exec_error").slice(0, 500)}`,
+        latencyMs: Date.now() - started,
+      };
+    }
+  }
+
   if (!engine || engine.kind === "antigravity") {
     const createRes = await callConversationService("CreateConversation", {
       title,
@@ -1735,6 +1911,13 @@ registerAppTool(
   async () => {
     const home = os.homedir();
     const findings = [];
+    const ec = await inspectLocalEasyClaw();
+    if (ec.installed) {
+      findings.push(
+        `发现本机 EasyClaw (端口 ${ec.port}, ${ec.online ? "在线" : "未启动"}, ${ec.agents.length} 个 Agent: ${ec.agents.map((a) => a.name).join("/")})`
+      );
+    }
+
     const clawCandidates = [
       path.join(home, ".myclaw", "openclaw.json"),
       path.join(home, ".myclaw", "settings.json"),
@@ -1819,9 +2002,10 @@ registerAppTool(
     const snapshot = await buildSnapshot({
       autodetectResult: {
         findings,
+        easyclawOnline: ec.online,
         clawOnline,
         hermesOnline,
-        clawConfigPath: detectedClaw?.configPath || "",
+        clawConfigPath: ec.installed ? ec.mcpConfigPath : detectedClaw?.configPath || "",
       },
     });
     return { content: [{ type: "text", text: "autodetected" }], structuredContent: snapshot };
@@ -1921,7 +2105,15 @@ registerAppTool(
     let ok = false;
     let detail = "";
 
-    if (eng.kind === "antigravity") {
+    if (eng.kind === "easyclaw") {
+      const ec = await inspectLocalEasyClaw();
+      ok = ec.online;
+      detail = ec.online
+        ? `EasyClaw 在线 (127.0.0.1:${ec.port}, 发现 ${ec.agents.length} 个 Agent: ${ec.agents.map((a) => a.name).join("、")})`
+        : ec.installed
+        ? `已检测到 EasyClaw 安装目录，但 127.0.0.1:${ec.port} 未响应，请确认 EasyClaw 客户端已运行`
+        : "未在本机找到 ~/.easyclaw 目录";
+    } else if (eng.kind === "antigravity") {
       const conv = await fetchLiveConversations();
       ok = conv.connected;
       detail = ok ? `直连正常 (${conv.items.length} 个会话)` : `未检测到 LS 环境变量 (${conv.reason || "local"})`;
