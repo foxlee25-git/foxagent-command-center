@@ -3,7 +3,8 @@ import {
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
 
-const app = new App({ name: "Agent Command Center", version: "2.1.0" }, {});
+const app = new App({ name: "Agent Command Center", version: "4.0.0" }, {});
+const IS_STANDALONE_WEB = window.parent === window;
 
 // ---------------------------------------------------------------------------
 // 5 Distinct Pixel Studio Themes (with swatch color + hotkey 1..5)
@@ -19,8 +20,11 @@ const THEMES = [
     eyebrow: "YOUR SPACE, YOUR PACE",
     title: "AI Office.",
     subtitle: "让想法有处落座，让工作保持专注。",
+    subtitleEn: "Turn raw SKILL.md & multi-agent workflows into a cozy pixel studio.",
     mood: "一个安静的思考空间",
+    moodEn: "A calm late-night focus room",
     tag: "黑金暖光 · 静谧专注",
+    tagEn: "Warm Obsidian · Calm Focus",
   },
   {
     id: "cyber-bunker",
@@ -32,8 +36,11 @@ const THEMES = [
     eyebrow: "TACTICAL MULTI-AGENT OPS",
     title: "Cyber HQ.",
     subtitle: "全息战情沙盘与并发 Agent 战术调度中心。",
+    subtitleEn: "Holographic war-table for high-velocity multi-agent dispatch.",
     mood: "全息态势监控在线",
+    moodEn: "Holographic telemetry online",
     tag: "霓虹青粉 · 战术终端",
+    tagEn: "Neon Cyan · Tactical HUD",
   },
   {
     id: "sunlit-atelier",
@@ -45,8 +52,11 @@ const THEMES = [
     eyebrow: "MORNING CLARITY · LIGHT MODE",
     title: "Sunlit Studio.",
     subtitle: "清透日光与咖啡香气里的多 Agent 协作空间。",
+    subtitleEn: "Sunlit Nordic desk for daylight writing, research & shipping.",
     mood: "阳光洒满的灵感桌面",
+    moodEn: "Morning sunbeams & fresh espresso",
     tag: "浅色治愈 · 暖木日光",
+    tagEn: "Warm Daylight · Cozy Light",
   },
   {
     id: "retro-guild",
@@ -58,8 +68,11 @@ const THEMES = [
     eyebrow: "QUEST BOARD & PARTY MANAGER",
     title: "Agent Guild.",
     subtitle: "招募侦察兵、开发勇者与监工长老，推进主线任务。",
+    subtitleEn: "Assemble your scout, builders & guild reviewer on one quest board.",
     mood: "壁炉温暖 · 任务悬赏中",
+    moodEn: "Warm hearth · Quests active",
     tag: "复古 RPG · 鎏金像素框",
+    tagEn: "16-Bit RPG · Guild Gold",
   },
   {
     id: "gameboy-lab",
@@ -71,8 +84,11 @@ const THEMES = [
     eyebrow: "MONOCHROME PHOSPHOR CONSOLE",
     title: "Phosphor Lab.",
     subtitle: "极客单色荧光绿终端，零干扰硬核盯盘。",
+    subtitleEn: "Zero-distraction 4-shade phosphor console for hardcore ops.",
     mood: "CRT 信号稳定 · 4-SHADE",
+    moodEn: "CRT lock · 4-shade phosphor",
     tag: "复古绿幕 · 极客硬核",
+    tagEn: "Retro Mono · Phosphor Green",
   },
 ];
 
@@ -201,7 +217,8 @@ const KANBAN_COLS = [
 ];
 
 const ENGINE_ICONS = {
-  antigravity: { icon: "⚡", label: "AGY 原生", cls: "badge-info" },
+  hosted_cloud: { icon: "☁️", label: "Fox Cloud", cls: "badge-info" },
+  antigravity: { icon: "⚡", label: "AGY", cls: "badge-info" },
   openclaw: { icon: "🦞", label: "MyClaw", cls: "badge-warn" },
   hermes: { icon: "🪽", label: "Hermes", cls: "badge-success" },
   webhook: { icon: "🔗", label: "Webhook", cls: "badge-muted" },
@@ -279,8 +296,10 @@ const SCENES = window.__THEME_SCENES__ || {};
 
 const ui = {
   snapshot: null,
+  lang: IS_STANDALONE_WEB ? "en" : "zh",
   theme: "obsidian-studio",
   showThemePicker: false,
+  showBillingModal: false,
   pureDiorama: false,
   sfxEnabled: false,
   paletteOpen: false,
@@ -299,13 +318,13 @@ const ui = {
   installMode: "url", // url | markdown | local | presets
   editingWrapper: false,
   wrapperDraft: null,
-  skillRunEngine: "antigravity",
-  skillRunModel: "pro",
+  skillRunEngine: IS_STANDALONE_WEB ? "hosted_cloud" : "antigravity",
+  skillRunModel: "flash",
   skillFormValues: {},
   busy: false,
   autoRefresh: false,
   autoTimer: null,
-  composerEngine: "antigravity",
+  composerEngine: IS_STANDALONE_WEB ? "hosted_cloud" : "antigravity",
   composerModel: "flash",
   composerPrompt: "",
   lastFallbackPrompt: null,
@@ -317,6 +336,10 @@ const ui = {
   showAddSource: false,
   showAddSchedule: false,
 };
+
+function tr(en, zh) {
+  return ui.lang === "en" ? en : zh;
+}
 
 // Pure Web Audio 8-bit Micro-SFX (zero external assets, optional toggle)
 let audioCtx = null;
@@ -425,9 +448,19 @@ async function callTool(name, args = {}, silent = false) {
     render();
   }
   try {
-    const res = await app.callServerTool({ name, arguments: args });
+    let res;
+    if (IS_STANDALONE_WEB) {
+      const httpRes = await fetch("/api/tool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, arguments: args }),
+      });
+      res = await httpRes.json();
+    } else {
+      res = await app.callServerTool({ name, arguments: args });
+    }
     if (res?.isError) {
-      toast(res.content?.[0]?.text || "操作失败", "danger");
+      toast(res.content?.[0]?.text || tr("Action failed", "操作失败"), "danger");
       return null;
     }
     if (res?.structuredContent) {
@@ -435,10 +468,13 @@ async function callTool(name, args = {}, silent = false) {
       if (res.structuredContent.meta?.theme) {
         applyStudioTheme(res.structuredContent.meta.theme);
       }
+      if (res.structuredContent.meta?.lang) {
+        ui.lang = res.structuredContent.meta.lang;
+      }
     }
     return res?.structuredContent || null;
   } catch (err) {
-    toast(err?.message || "调用失败", "danger");
+    toast(err?.message || tr("Request failed", "调用失败"), "danger");
     return null;
   } finally {
     if (!silent) {
@@ -618,14 +654,14 @@ function renderLeftRail(snap) {
   const live = snap.meta?.liveApiConnected;
 
   const navs = [
-    { id: "radar", icon: "⊞", label: "AI Office", count: String(k.runningAgents || 0).padStart(2, "0") },
-    { id: "skills", icon: "🧩", label: "Skill 工坊", count: String(k.skillsCount || 0).padStart(2, "0") },
-    { id: "workflow", icon: "◈", label: "像素工作流", count: String(k.workflowsCount || 3).padStart(2, "0") },
-    { id: "engines", icon: "⚡", label: "引擎网关", count: String(k.enginesReady || 1).padStart(2, "0") },
-    { id: "drafts", icon: "▤", label: "对话草稿", count: String(k.draftsCount || 0).padStart(2, "0") },
-    { id: "supervisor", icon: "◎", label: "开发监工", count: String(snap.reviews?.length || 0).padStart(2, "0") },
-    { id: "kanban", icon: "▦", label: "任务看板", count: String(k.activeTasks || 0).padStart(2, "0") },
-    { id: "intel", icon: "✦", label: "热点情报", count: String(k.totalIntel || 0).padStart(2, "0") },
+    { id: "radar", icon: "⊞", label: tr("AI Office", "AI Office"), count: String(k.runningAgents || 0).padStart(2, "0") },
+    { id: "skills", icon: "🧩", label: tr("Skill Store", "Skill 工坊"), count: String(k.skillsCount || 0).padStart(2, "0") },
+    { id: "workflow", icon: "◈", label: tr("Pixel Flows", "像素工作流"), count: String(k.workflowsCount || 3).padStart(2, "0") },
+    { id: "engines", icon: "⚡", label: tr("Gateways", "引擎网关"), count: String(k.enginesReady || 1).padStart(2, "0") },
+    { id: "drafts", icon: "▤", label: tr("Drafts", "对话草稿"), count: String(k.draftsCount || 0).padStart(2, "0") },
+    { id: "supervisor", icon: "◎", label: tr("Supervisor", "开发监工"), count: String(snap.reviews?.length || 0).padStart(2, "0") },
+    { id: "kanban", icon: "▦", label: tr("Quest Board", "任务看板"), count: String(k.activeTasks || 0).padStart(2, "0") },
+    { id: "intel", icon: "✦", label: tr("Intel Feed", "热点情报"), count: String(k.totalIntel || 0).padStart(2, "0") },
   ];
 
   return `
@@ -811,15 +847,16 @@ function renderOfficeView(snap) {
         </div>
         <div class="row">
           <select id="inp-composer-engine" class="select" style="width:auto;padding:4px 8px;font-size:11.5px">
+            <option value="hosted_cloud" ${ui.composerEngine === "hosted_cloud" ? "selected" : ""}>☁️ Fox Cloud (${ui.composerModel === "pro" ? "5" : ui.composerModel === "flash_lite" ? "1" : "2"} Cr)</option>
             <option value="antigravity" ${ui.composerEngine === "antigravity" ? "selected" : ""}>⚡ Antigravity</option>
             <option value="openclaw" ${ui.composerEngine === "openclaw" ? "selected" : ""}>🦞 MyClaw / OpenClaw</option>
             <option value="hermes" ${ui.composerEngine === "hermes" ? "selected" : ""}>🪽 Hermes Gateway</option>
-            <option value="webhook" ${ui.composerEngine === "webhook" ? "selected" : ""}>🔗 Webhook 推送</option>
+            <option value="webhook" ${ui.composerEngine === "webhook" ? "selected" : ""}>🔗 Webhook</option>
           </select>
           <select id="inp-composer-model" class="select" style="width:auto;padding:4px 8px;font-size:11.5px">
-            <option value="flash" ${ui.composerModel === "flash" ? "selected" : ""}>Flash · 极速</option>
-            <option value="pro" ${ui.composerModel === "pro" ? "selected" : ""}>Pro · 深度</option>
-            <option value="flash_lite" ${ui.composerModel === "flash_lite" ? "selected" : ""}>Lite · 轻量</option>
+            <option value="flash" ${ui.composerModel === "flash" ? "selected" : ""}>Flash · 2 Cr</option>
+            <option value="pro" ${ui.composerModel === "pro" ? "selected" : ""}>Pro · 5 Cr</option>
+            <option value="flash_lite" ${ui.composerModel === "flash_lite" ? "selected" : ""}>Lite · 1 Cr</option>
           </select>
           <span class="badge badge-info">${esc(agentLiveMetric(ag, snap))}</span>
         </div>
@@ -850,6 +887,8 @@ function renderOfficeView(snap) {
           : ""
       }
     </section>
+
+    ${renderLiveRunsSection(snap)}
 
     <!-- Live Radar & Recent Dispatches -->
     <section class="two-col">
@@ -1977,6 +2016,7 @@ function renderIntelTab(snap) {
             ui.showAddSchedule
               ? `<form id="form-add-schedule" class="item-card stack" style="gap:7px">
                   <div class="pill-group">
+                    <button type="button" class="pill" data-sched-preset="intel1h">1h 多渠道热点</button>
                     <button type="button" class="pill" data-sched-preset="intel30">30m 抓热点</button>
                     <button type="button" class="pill" data-sched-preset="daily9">09:00 早报</button>
                     <button type="button" class="pill" data-sched-preset="sup2h">2h 监工巡检</button>
@@ -2044,6 +2084,187 @@ function getPaletteCommands() {
   return q ? cmds.filter((c) => c.label.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q)) : cmds;
 }
 
+function renderLiveRunsSection(snap) {
+  const runs = snap.runs || [];
+  if (!runs.length) return "";
+  return `
+    <section class="panel stack">
+      <div class="panel-header" style="margin-bottom:0">
+        <div class="panel-title">
+          <span class="square-dot"></span>
+          <span>${tr("Live Cloud Output Cards", "云端执行结果卡片")}</span>
+        </div>
+        <div class="row">
+          <span class="badge badge-info">${runs.length} ${tr("runs", "条结果")}</span>
+          <button class="btn btn-xs" data-action="clear-runs">${tr("Clear", "清空")}</button>
+        </div>
+      </div>
+      <div class="list" style="max-height:360px;overflow:auto">
+        ${runs
+          .slice(0, 6)
+          .map(
+            (r) => `
+          <div class="result-card">
+            <div class="item-head">
+              <div class="item-title">${esc(r.title)}</div>
+              <div class="row" style="gap:5px">
+                <span class="badge ${r.status === "ok" ? "badge-success" : r.status === "simulated" ? "badge-warn" : "badge-danger"}">
+                  ${r.status === "ok" ? "LIVE" : r.status === "simulated" ? "SANDBOX" : "ERROR"}
+                </span>
+                <span class="badge badge-info mono">-${r.creditsCharged || 0} Cr</span>
+                <span class="badge mono">${esc(r.model || "-")}</span>
+                <span class="badge mono">${r.latencyMs || 0}ms</span>
+              </div>
+            </div>
+            <div class="result-output">${esc(r.output)}</div>
+            <div class="row" style="justify-content:space-between">
+              <span class="item-meta" style="margin:0">${fmtTime(r.createdAt)}</span>
+              <div class="row" style="gap:6px">
+                <button class="btn btn-xs" data-copy-run="${esc(r.id)}">${tr("Copy Output", "复制结果")}</button>
+                <button class="btn btn-xs btn-primary" data-push-run-intel="${esc(r.id)}">${tr("Save to Intel", "存入情报流")}</button>
+              </div>
+            </div>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </section>
+  `;
+}
+
+function renderBillingModal(snap) {
+  if (!ui.showBillingModal) return "";
+  const b = snap.billing || {};
+  const g = snap.gateway || {};
+  const plans = b.plans || [];
+  const txs = b.transactions || [];
+  const estRetailUsd = ((b.totalSpentCredits || 0) * 0.018).toFixed(2);
+
+  return `
+    <div class="modal-backdrop" id="billing-backdrop">
+      <div class="modal-box">
+        <div class="item-head">
+          <div>
+            <div class="eyebrow">FOX CLOUD RELAY · OVERSEAS CREDITS & TOKEN GATEWAY</div>
+            <h2 style="margin:2px 0;font-size:18px">${tr("Credits, Plans & OpenRouter Gateway", "能量点充值 · 海外套餐 & OpenRouter 托管网关")}</h2>
+          </div>
+          <button class="btn btn-xs" data-action="close-billing">✕</button>
+        </div>
+
+        <!-- Balance + Safety Cap + Margin Strip -->
+        <div class="form-grid">
+          <div class="item-card">
+            <div style="font-size:11px;color:var(--ink-muted)">${tr("Available Balance", "可用能量点")}</div>
+            <div style="font-size:22px;font-weight:800;color:var(--accent)" class="mono">⚡ ${b.credits ?? 50} Cr</div>
+            <div class="item-meta">${tr("Plan:", "当前套餐:")} <strong style="color:var(--ink)">${esc((b.plan || "free").toUpperCase())}</strong></div>
+          </div>
+          <div class="item-card">
+            <div style="font-size:11px;color:var(--ink-muted)">${tr("Daily Safety Cap", "每日熔断上限")}</div>
+            <div style="font-size:18px;font-weight:700" class="mono">${b.todaySpentCredits || 0} / ${b.dailyCapCredits || 200} Cr</div>
+            <div class="item-meta">${tr("Prevents runaway automation spend", "防止定时任务失控扣费")}</div>
+          </div>
+          <div class="item-card">
+            <div style="font-size:11px;color:var(--ink-muted)">${tr("Founder Margin Telemetry", "站长成本/毛利看板")}</div>
+            <div style="font-size:14px;font-weight:700" class="mono">Rev ~$${estRetailUsd} · Cost $${Number(b.totalEstimatedCostUsd || 0).toFixed(4)}</div>
+            <div class="item-meta">${tr("Tier pricing: Lite 1Cr · Flash 2Cr · Pro 5Cr", "扣费档位：Lite 1点 · Flash 2点 · Pro 5点")}</div>
+          </div>
+        </div>
+
+        <!-- 3 Overseas Credit Packs -->
+        <div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:8px">
+            ${tr("Top Up Credits (Polar.sh / Lemon Squeezy Ready)", "海外 Credits 能量包（已对接 Polar.sh / Lemon Squeezy Webhook）")}
+          </div>
+          <div class="plans-grid">
+            ${plans
+              .map(
+                (p) => `
+              <div class="plan-card ${p.id === "pro" ? "featured" : ""}">
+                <div class="row" style="justify-content:space-between">
+                  <strong>${esc(tr(p.nameEn, p.nameZh))}</strong>
+                  <span class="badge badge-info">${esc(tr(p.badgeEn, p.badgeZh))}</span>
+                </div>
+                <div class="plan-price">$${p.priceUsd}<span style="font-size:12px;font-weight:500;color:var(--ink-muted)">${p.recurring ? "/mo" : ""}</span></div>
+                <ul class="plan-perks">
+                  ${(ui.lang === "en" ? p.perksEn : p.perksZh).map((pk) => `<li>${esc(pk)}</li>`).join("")}
+                </ul>
+                ${
+                  p.checkoutUrl
+                    ? `<button class="btn btn-primary btn-xs" data-open-url="${esc(p.checkoutUrl)}">${tr("Checkout →", "前往支付 →")}</button>`
+                    : `<button class="btn ${p.id === "pro" ? "btn-primary" : ""} btn-xs" data-demo-topup="${esc(p.id)}" ${ui.busy ? "disabled" : ""}>
+                        ${tr(`⚡ Sandbox Top-Up (+${p.credits} Cr)`, `⚡ 沙盒测试充值 (+${p.credits} 点)`)}
+                      </button>`
+                }
+              </div>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <!-- Unified OpenRouter / Relay Config + BYOK -->
+        <form id="form-save-gateway" class="item-card stack" style="gap:8px">
+          <div class="row" style="justify-content:space-between">
+            <strong style="font-size:12.5px">☁️ ${tr("Unified Upstream LLM Gateway (OpenRouter / Relay)", "统一上游 Token 网关（OpenRouter / 批发中转商）")}</strong>
+            <span class="badge ${g.hasKey ? "badge-success" : "badge-warn"}">
+              ${g.hasKey ? `● ${tr("Live Key Active", "已连接真实 Key")} (${esc(g.keySource)})` : tr("○ Sandbox Mode (No Key)", "○ 沙盒预览（未填 Key）")}
+            </span>
+          </div>
+          <div class="form-grid">
+            <div>
+              <label class="field-label">Gateway Base URL</label>
+              <input id="gw-url" class="input mono" value="${esc(g.baseUrl || "https://openrouter.ai/api/v1")}" />
+            </div>
+            <div>
+              <label class="field-label">API Key ${g.hasKey ? "(saved)" : "(sk-or-v1-...)"}</label>
+              <input id="gw-key" class="input mono" type="password" value="${esc(g.apiKey || "")}" placeholder="sk-or-v1-..." />
+            </div>
+          </div>
+          <div class="form-grid">
+            <div>
+              <label class="field-label">Fast Model (2 Credits)</label>
+              <input id="gw-fast" class="input mono" value="${esc(g.fastModel || "google/gemini-2.5-flash")}" />
+            </div>
+            <div>
+              <label class="field-label">Pro Model (5 Credits)</label>
+              <input id="gw-pro" class="input mono" value="${esc(g.proModel || "anthropic/claude-sonnet-4")}" />
+            </div>
+            <div>
+              <label class="field-label">${tr("Daily Cap (Credits)", "每日安全上限")}</label>
+              <input id="gw-cap" class="input mono" type="number" min="10" max="50000" value="${b.dailyCapCredits || 200}" />
+            </div>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <label class="row" style="cursor:pointer;font-size:12px">
+              <input id="gw-byok" type="checkbox" ${b.byokEnabled ? "checked" : ""} />
+              <span>${tr("BYOK Mode (use own key, 0 Credits charged)", "BYOK 模式（自带 Key，不扣能量点）")}</span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-xs" ${ui.busy ? "disabled" : ""}>${tr("Save Gateway & Limits", "保存网关与限额")}</button>
+          </div>
+        </form>
+
+        <!-- Transaction Ledger -->
+        <div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px">${tr("Recent Credit Ledger", "近期能量点明细")}</div>
+          <div class="list" style="max-height:140px;overflow:auto">
+            ${txs
+              .slice(0, 8)
+              .map(
+                (t) => `
+              <div class="row" style="justify-content:space-between;padding:5px 8px;background:var(--input-bg);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:11.5px">
+                <span>${esc(t.label)} <span class="mono" style="color:var(--ink-muted)">${esc(t.modelUsed !== "-" ? t.modelUsed : "")}</span></span>
+                <span class="mono" style="font-weight:700;color:${t.creditsDelta >= 0 ? "var(--green)" : "var(--amber)"}">
+                  ${t.creditsDelta >= 0 ? `+${t.creditsDelta}` : t.creditsDelta} Cr
+                </span>
+              </div>`
+              )
+              .join("")}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderPalette() {
   if (!ui.paletteOpen) return "";
   const items = getPaletteCommands();
@@ -2108,22 +2329,29 @@ function render() {
           <div>
             <div class="eyebrow">${esc(tm.eyebrow)}</div>
             <h1 class="hero-title">${esc(tm.title)}</h1>
-            <div class="hero-sub">${esc(tm.subtitle)}</div>
+            <div class="hero-sub">${esc(ui.lang === "en" ? (tm.subtitleEn || tm.subtitle) : tm.subtitle)}</div>
           </div>
           <div class="header-tools">
-            <div class="swatch-bar" title="一键秒切 5 套像素皮肤（或按 1-5 键）">
+            <button class="credits-pill" data-action="open-billing" title="${tr("Manage Credits, Plans & OpenRouter Gateway", "管理能量点、套餐与 OpenRouter 网关")}">
+              <span>⚡ ${ui.snapshot.billing?.credits ?? 50}</span>
+              <span style="font-size:10.5px;opacity:0.85">${tr("Credits", "点数")}</span>
+            </button>
+            <div class="swatch-bar" title="${tr("Switch 5 Pixel Themes (Keys 1-5)", "一键秒切 5 套像素皮肤（或按 1-5 键）")}">
               ${THEMES.map(
-                (t) => `<button class="swatch-dot ${ui.theme === t.id ? "active" : ""}" style="background:${t.swatch}" data-set-theme="${t.id}" title="${t.key}. ${esc(t.name)}"></button>`
+                (t) => `<button class="swatch-dot ${ui.theme === t.id ? "active" : ""}" style="background:${t.swatch}" data-set-theme="${t.id}" title="${t.key}. ${esc(ui.lang === "en" ? t.en : t.name)}"></button>`
               ).join("")}
             </div>
             <button class="btn ${ui.showThemePicker ? "btn-primary" : ""}" data-action="toggle-themes">
-              ✦ 皮肤画廊
+              ✦ ${tr("Themes", "皮肤")}
             </button>
-            <button class="btn" data-action="toggle-sfx" title="开关 8-bit 复古交互音效">
+            <button class="btn mono" data-action="toggle-lang" title="Switch English / 中文">
+              ${ui.lang === "en" ? "EN" : "中"}
+            </button>
+            <button class="btn" data-action="toggle-sfx" title="8-bit SFX">
               ${ui.sfxEnabled ? "🔊" : "🔇"}
             </button>
             <button class="btn ${ui.autoRefresh ? "btn-success" : ""}" data-action="toggle-auto">
-              ${ui.autoRefresh ? "● 10s" : "○ 轮询"}
+              ${ui.autoRefresh ? "● 10s" : "○"}
             </button>
             <button class="btn" data-action="refresh" ${ui.busy ? "disabled" : ""}>↻</button>
           </div>
@@ -2135,6 +2363,7 @@ function render() {
       ${isOffice ? renderRightInspector(ui.snapshot) : ""}
     </div>
     ${renderPalette()}
+    ${renderBillingModal(ui.snapshot)}
   `;
   bindEvents();
   if (ui.paletteOpen) {
@@ -2174,6 +2403,89 @@ function bindEvents() {
     ui.pureDiorama = !ui.pureDiorama;
     playSfx("click");
     render();
+  });
+
+  document.querySelector('[data-action="toggle-lang"]')?.addEventListener("click", async () => {
+    ui.lang = ui.lang === "en" ? "zh" : "en";
+    playSfx("click");
+    render();
+    await callTool("app_set_lang", { lang: ui.lang }, true);
+  });
+
+  document.querySelector('[data-action="open-billing"]')?.addEventListener("click", () => {
+    ui.showBillingModal = true;
+    playSfx("click");
+    render();
+  });
+
+  document.querySelector('[data-action="close-billing"]')?.addEventListener("click", () => {
+    ui.showBillingModal = false;
+    render();
+  });
+
+  document.getElementById("billing-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "billing-backdrop") {
+      ui.showBillingModal = false;
+      render();
+    }
+  });
+
+  document.querySelectorAll("[data-demo-topup]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const planId = btn.getAttribute("data-demo-topup");
+      const ok = await callTool("app_demo_topup", { planId });
+      if (ok) {
+        playSfx("theme");
+        toast(tr(`Credits topped up (${planId.toUpperCase()})!`, `沙盒充值成功 (${planId.toUpperCase()})！`), "success");
+      }
+    });
+  });
+
+  document.getElementById("form-save-gateway")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const baseUrl = document.getElementById("gw-url").value.trim();
+    const apiKey = document.getElementById("gw-key").value.trim();
+    const fastModel = document.getElementById("gw-fast").value.trim();
+    const proModel = document.getElementById("gw-pro").value.trim();
+    const dailyCapCredits = Number(document.getElementById("gw-cap").value) || 200;
+    const byokEnabled = Boolean(document.getElementById("gw-byok").checked);
+    await callTool("app_save_gateway", { baseUrl, apiKey, fastModel, proModel });
+    const ok = await callTool("app_update_billing_prefs", { dailyCapCredits, byokEnabled });
+    if (ok) toast(tr("Gateway & billing settings saved", "网关与限额配置已保存"), "success");
+  });
+
+  document.querySelector('[data-action="clear-runs"]')?.addEventListener("click", async () => {
+    await callTool("app_clear_runs");
+  });
+
+  document.querySelectorAll("[data-copy-run]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-copy-run");
+      const run = (ui.snapshot?.runs || []).find((r) => r.id === id);
+      if (!run) return;
+      try {
+        await navigator.clipboard.writeText(run.output);
+        toast(tr("Output copied!", "已复制结果"), "success");
+      } catch {
+        toast(tr("Copy failed", "请手动复制"), "warn");
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-push-run-intel]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-push-run-intel");
+      const run = (ui.snapshot?.runs || []).find((r) => r.id === id);
+      if (!run) return;
+      const ok = await callTool("publish_intel_item", {
+        title: run.title,
+        category: "ai_tech",
+        urgency: "watch",
+        source: `Fox Cloud (${run.model})`,
+        summary: run.output.slice(0, 220),
+      });
+      if (ok) toast(tr("Saved to Intel Feed!", "已写入热点情报流"), "success");
+    });
   });
 
   document.querySelector('[data-action="toggle-sfx"]')?.addEventListener("click", () => {
@@ -2836,7 +3148,11 @@ function bindEvents() {
   document.querySelector('[data-action="refresh-feeds"]')?.addEventListener("click", async () => {
     const res = await callTool("app_refresh_feeds", { category: ui.intelFilter });
     const fr = res?.feedRefreshResult;
-    if (fr) toast(`扫描 ${fr.checkedSources} 源 · 新增 ${fr.addedCount} 条情报`, fr.addedCount > 0 ? "success" : "info");
+    if (fr) {
+      const dedupText = typeof fr.dedupSkipped === "number" ? ` · 去重 ${fr.dedupSkipped}` : "";
+      const hotText = typeof fr.hotCount === "number" ? ` · 高热 ${fr.hotCount}` : "";
+      toast(`扫描 ${fr.checkedSources} 源 · 新增 ${fr.addedCount} 条${hotText}${dedupText}`, fr.addedCount > 0 ? "success" : "info");
+    }
   });
 
   document.querySelector('[data-action="dispatch-intel-agent"]')?.addEventListener("click", () => {
@@ -2920,7 +3236,13 @@ function bindEvents() {
   document.querySelectorAll("[data-sched-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const p = btn.getAttribute("data-sched-preset");
-      if (p === "intel30") {
+      if (p === "intel1h") {
+        document.getElementById("sched-slug").value = "hourly-hot-intel";
+        document.getElementById("sched-name").value = "多渠道热点每小时定时采集流";
+        document.getElementById("sched-cron").value = "0 * * * *";
+        document.getElementById("sched-prompt").value =
+          "你是热点情报收集 Agent。请运行多渠道采集脚本收集 AI 开源、社媒热搜、财经快讯与竞品 RSS 最新动态，执行 URL 归一化与标题相似度去重，并将高热条目推送到 Agent 中控台。";
+      } else if (p === "intel30") {
         document.getElementById("sched-slug").value = "hot-intel-30m";
         document.getElementById("sched-name").value = "每 30 分钟热点情报收集";
         document.getElementById("sched-cron").value = "*/30 * * * *";
@@ -2996,6 +3318,9 @@ app.ontoolresult = (result) => {
     if (result.structuredContent.meta?.theme) {
       applyStudioTheme(result.structuredContent.meta.theme);
     }
+    if (result.structuredContent.meta?.lang) {
+      ui.lang = result.structuredContent.meta.lang;
+    }
     if (result.structuredContent.initialTab) {
       ui.activeTab = result.structuredContent.initialTab;
     }
@@ -3008,6 +3333,19 @@ app.onhostcontextchanged = (ctx) => {
 };
 
 async function boot() {
+  if (IS_STANDALONE_WEB) {
+    try {
+      await callTool("app_refresh_state", {}, true);
+      render();
+    } catch (err) {
+      const root = document.getElementById("root");
+      if (root) {
+        root.innerHTML = `<div class="loading-screen"><div style="color:var(--red)">Failed to reach Web SaaS server: ${esc(err?.message || err)}</div></div>`;
+      }
+    }
+    return;
+  }
+
   try {
     await app.connect();
     const ctx = app.getHostContext?.();

@@ -1,29 +1,36 @@
-# Agent Command Center — FOX STUDIO AI Office (5 Pixel Studio Themes)
+# Fox AI Office — Pixel-Art Multi-Agent Command Center & Skill UI Studio (v4.0)
 
-An **Antigravity MCP App UI Plugin** combining an editorial 3-column **AI Office** workspace with **5 distinct hand-crafted pixel-art diorama scenes & UI themes** for orchestrating multiple agents, real-time business intelligence collection, and automated dev supervision.
+Turn raw `SKILL.md` files and multi-agent workflows into a **cozy 5-theme pixel-art AI Office**. Runs both as a **standalone Global Web SaaS (`npm run web`)** with unified OpenRouter/Credits billing AND as an **Antigravity MCP App Plugin** bridged to OpenClaw/MyClaw, Hermes, and Antigravity.
 
-## 5 Switchable Pixel Studio UI Themes
+## Highlights
 
-Click **`✦ 皮肤切换`** inside the console to switch themes live (persisted automatically):
+- **5 Switchable Pixel-Art Studio Themes** (Keys `1–5` or `⌘K`):
+  1. **Cozy Obsidian** (`obsidian-studio`) — Warm brass desk lamps, sleeping tabby cat, champagne-gold editorial chrome.
+  2. **Neon Cyber Bunker** (`cyber-bunker`) — Holographic war-table, cyan/magenta HUD telemetry.
+  3. **Sunlit Atelier** (`sunlit-atelier`) — Bright Nordic daylight studio, morning sunbeams, sleeping corgi.
+  4. **JRPG Guildhall** (`retro-guild`) — 16-bit hearth fireplace, double parchment-gold pixel frames.
+  5. **Phosphor Lab** (`gameboy-lab`) — 4-shade vintage monochrome phosphor-green CRT lab.
+- **Overseas Web SaaS + Credits & OpenRouter Relay**:
+  - Standalone HTTP server (`npm run web`, default `http://127.0.0.1:3789`, deploy-ready for Railway / Fly.io / Render).
+  - Unified `Fox Cloud Relay` routed via **OpenRouter** (or any OpenAI-compatible relay) with tier-based Credits pricing (`Lite 1 Cr / Flash 2 Cr / Pro 5 Cr`), Daily Safety Cap circuit-breaker, BYOK mode, founder margin telemetry, and **Polar.sh / Lemon Squeezy** webhook (`POST /api/webhooks/billing`).
+  - Instant **EN / 中文** bilingual toggle.
+- **Skill Store & No-Code Pixel UI Wrapper**:
+  - Auto-discovers installed `SKILL.md` files and wraps each one into a graphical interactive form app.
+  - Install third-party skills from GitHub/Raw URLs, pasted Markdown, or local paths, customize icons & form fields, and add any skill as a node in the visual workflow canvas.
+- **Visual Pixel Workflow Canvas & Multi-Engine Gateway Hub**:
+  - Orchestrate **Fox Cloud**, **Antigravity**, **MyClaw / OpenClaw** (`/hooks/agent`), **Hermes Gateway** (`/v1/chat/completions`), and **Webhooks** with live animated energy pipes and copy-ready reverse MCP configs.
+- **Dev Supervisor, Quest Kanban & Real-Time Intel Feed**:
+  - Local Git diff/branch scanner, structured `PASS / REJECT / WARN` audit log, 4-stage Kanban board, live multi-domain RSS/API intel pipeline, and Cron schedule generator.
 
-1. **深夜暖光工作室 (`obsidian-studio` · Cozy Obsidian)** — Dark obsidian studio with warm brass desk lamps, sleeping cat, champagne-gold accents, and serene editorial chrome.
-2. **赛博像素指挥舱 (`cyber-bunker` · Neon Cyber Bunker)** — Midnight indigo holographic war-room with electric cyan/magenta HUD styling and crisp chamfered frames.
-3. **晨光北欧像素画室 (`sunlit-atelier` · Sunlit Atelier)** — Bright daylight warm-oak studio with morning sunbeams, sleeping corgi, terracotta & sage light-mode palette.
-4. **16-Bit 像素冒险公会 (`retro-guild` · JRPG Guildhall)** — Cozy stone-and-hearth fantasy guildhall with double parchment-gold pixel borders and classic RPG quest-board feel.
-5. **复古绿幕终端实验室 (`gameboy-lab` · Phosphor Lab)** — Monochrome 4-shade phosphor-green vintage mainframe lab with strict 0px pixel edges and CRT scanline texture.
+## Quick Start
 
-## Core Modules
-
-- **AI Office 3-Column Stage**: Interactive pixel diorama with 4 clickable corner desk hotspots (`Intel`, `Supervisor`, `Frontend`, `Backend`), right-hand Agent Inspector with starter prompts, quick dispatch composer, and live Antigravity radar.
-- **Dev Supervisor Panel**: Real-time local Git scanner (`branch`, `git status`, `diff`, commits) + `PASS / REJECT / WARN` audit & rejection log.
-- **Quest Kanban Board**: 4-stage multi-agent workflow (`todo → in_progress → review → done`) with one-click agent dispatch & rejection loop.
-- **Hot Intel Feed & Cron Schedules**: Live fetch across 4 domains (`AI/Tech`, `Social Trends`, `Finance`, `Competitor/RSS`), custom RSS manager, and Antigravity Cron automation creator.
-
-## Local Setup
-
+### 1. Run as Standalone Web SaaS (Browser)
 ```bash
+cp .env.example .env   # add OPENROUTER_API_KEY & optional Polar/Lemon Squeezy webhook secret
 npm install
 npm run build:ui
+npm run web            # opens http://127.0.0.1:3789
 ```
 
-Place under `~/.gemini/config/plugins/agent-command-center/` to load automatically in Antigravity (left sidebar full-page & right auxiliary pane `+` menu).
+### 2. Run as Antigravity MCP App Plugin
+Place this repository under `~/.gemini/config/plugins/agent-command-center/` and open **Agent 中控台** from the Antigravity sidebar or `+` side pane.

@@ -13,6 +13,26 @@ import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import {
+  DEFAULT_DEDUP_RULES,
+  DEFAULT_SCORING_RULES,
+  defaultSources,
+  reconcileSources,
+  decodeEntities,
+  isDuplicateIntel,
+  scoreAndGradeItem,
+  runIntelPipeline,
+} from "./intel-pipeline.mjs";
+import {
+  CREDIT_PLANS,
+  TIER_CREDIT_COST,
+  defaultBilling,
+  defaultGateway,
+  getPublicPlans,
+  sanitizeGateway,
+  ensureDailyCounter,
+  runHostedCompletion,
+} from "./billing-gateway.mjs";
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -20,7 +40,7 @@ const __dirname = path.dirname(__filename);
 const PLUGIN_ROOT = path.resolve(__dirname, "..");
 
 const APP_URI = "ui://command-center/app.html";
-const HTML_PATH = process.env.COMMAND_CENTER_HTML || path.join(PLUGIN_ROOT, "dist", "app.html");
+export const HTML_PATH = process.env.COMMAND_CENTER_HTML || path.join(PLUGIN_ROOT, "dist", "app.html");
 
 function parseDataDir() {
   for (const arg of process.argv.slice(2)) {
@@ -47,6 +67,21 @@ function nowIso() {
 
 function defaultEngines() {
   return [
+    {
+      id: "hosted_cloud",
+      name: "Fox Cloud Relay (OpenRouter · Credits)",
+      kind: "hosted_cloud",
+      badge: "CLOUD",
+      endpoint: "https://openrouter.ai/api/v1/chat/completions",
+      token: "",
+      agentId: "hosted",
+      model: "google/gemini-2.5-flash",
+      enabled: true,
+      lastStatus: "ready",
+      lastLatencyMs: null,
+      lastCheckedAt: null,
+      note: "零配置海外托管入口：支持 Credits 能量点扣费 + OpenRouter 智能路由，直接返回结构化结果卡片。",
+    },
     {
       id: "antigravity",
       name: "Antigravity 原生引擎",
@@ -275,8 +310,12 @@ function defaultWorkflows() {
 function defaultState() {
   const ts = nowIso();
   return {
-    version: 3,
+    version: 4,
+    lang: process.env.DEFAULT_LANG || "en",
     theme: "obsidian-studio",
+    billing: defaultBilling(),
+    gateway: defaultGateway(),
+    runs: [],
     repos: [],
     drafts: [],
     skillWrappers: {},
@@ -310,53 +349,9 @@ function defaultState() {
     ],
     reviews: [],
     intel: [],
-    sources: [
-      {
-        id: "src_hn_top",
-        name: "Hacker News 热门科技",
-        category: "ai_tech",
-        type: "hn_top",
-        url: "https://news.ycombinator.com/",
-        enabled: true,
-        lastFetchedAt: null,
-      },
-      {
-        id: "src_gh_ai",
-        name: "GitHub AI / Agent 热门开源",
-        category: "ai_tech",
-        type: "github_ai",
-        url: "https://github.com/trending",
-        enabled: true,
-        lastFetchedAt: null,
-      },
-      {
-        id: "src_rss_finance",
-        name: "CNBC 全球财经快讯 (RSS)",
-        category: "finance",
-        type: "rss",
-        url: "https://www.cnbc.com/id/100003114/device/rss/rss.html",
-        enabled: true,
-        lastFetchedAt: null,
-      },
-      {
-        id: "src_rss_social",
-        name: "36Kr 创投 / 互联网热点 (RSS)",
-        category: "social_trend",
-        type: "rss",
-        url: "https://36kr.com/feed",
-        enabled: true,
-        lastFetchedAt: null,
-      },
-      {
-        id: "src_rss_competitor",
-        name: "OpenAI / 行业竞品动态 (RSS)",
-        category: "competitor",
-        type: "rss",
-        url: "https://openai.com/news/rss.xml",
-        enabled: true,
-        lastFetchedAt: null,
-      },
-    ],
+    sources: defaultSources(),
+    dedupRules: { ...DEFAULT_DEDUP_RULES },
+    lastPipelineRun: null,
     dispatchLog: [],
   };
 }
@@ -368,11 +363,22 @@ async function loadState() {
     const raw = await fs.readFile(STATE_FILE, "utf-8");
     const parsed = JSON.parse(raw);
     const def = defaultState();
+    const engines = Array.isArray(parsed.engines) && parsed.engines.length ? parsed.engines : def.engines;
+    if (!engines.some((e) => e.id === "hosted_cloud")) {
+      engines.unshift(def.engines[0]);
+    }
     return {
       ...def,
       ...parsed,
-      engines: Array.isArray(parsed.engines) && parsed.engines.length ? parsed.engines : def.engines,
+      lang: parsed.lang || def.lang,
+      billing: { ...def.billing, ...(parsed.billing || {}) },
+      gateway: { ...def.gateway, ...(parsed.gateway || {}) },
+      runs: Array.isArray(parsed.runs) ? parsed.runs : [],
+      engines,
       workflows: Array.isArray(parsed.workflows) && parsed.workflows.length ? parsed.workflows : def.workflows,
+      sources: reconcileSources(parsed.sources),
+      dedupRules: { ...DEFAULT_DEDUP_RULES, ...(parsed.dedupRules || {}) },
+      lastPipelineRun: parsed.lastPipelineRun || null,
     };
   } catch {
     const initial = defaultState();
@@ -760,117 +766,7 @@ async function scanGitRepo(repoPath) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Real-time Intel Fetchers (HN, GitHub AI, RSS/Atom)
-// ---------------------------------------------------------------------------
-function stripTags(html = "") {
-  return html
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;|&#39;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function parseRssItems(xml, limit = 5) {
-  const items = [];
-  const itemMatches = xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) || [];
-  for (const block of itemMatches.slice(0, limit)) {
-    const titleMatch = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    const linkMatch =
-      block.match(/<link[^>]*href=["']([^"']+)["'][^>]*\/?>/i) ||
-      block.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
-    const descMatch =
-      block.match(/<description[^>]*>([\s\S]*?)<\/description>/i) ||
-      block.match(/<summary[^>]*>([\s\S]*?)<\/summary>/i);
-    const title = stripTags(titleMatch?.[1] || "");
-    const url = stripTags(linkMatch?.[1] || "");
-    const summary = stripTags(descMatch?.[1] || "").slice(0, 180);
-    if (title) {
-      items.push({ title, url, summary });
-    }
-  }
-  return items;
-}
-
-async function fetchSourceItems(source) {
-  const results = [];
-  if (source.type === "hn_top") {
-    const idsRes = await fetch(
-      "https://hacker-news.firebaseio.com/v0/topstories.json",
-      { signal: AbortSignal.timeout(7000) }
-    );
-    if (!idsRes.ok) throw new Error(`HN HTTP ${idsRes.status}`);
-    const ids = (await idsRes.json()).slice(0, 5);
-    const stories = await Promise.all(
-      ids.map((id) =>
-        fetch(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, {
-          signal: AbortSignal.timeout(6000),
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)
-      )
-    );
-    for (const s of stories) {
-      if (!s?.title) continue;
-      results.push({
-        title: s.title,
-        category: source.category,
-        urgency: (s.score || 0) >= 200 ? "hot" : "watch",
-        source: source.name,
-        url: s.url || `https://news.ycombinator.com/item?id=${s.id}`,
-        summary: `HN 热度 ${s.score || 0} 分 · ${s.descendants || 0} 条讨论，适合追踪前沿开发者与 AI 动向。`,
-      });
-    }
-  } else if (source.type === "github_ai") {
-    const sinceDate = new Date(Date.now() - 14 * 86400 * 1000)
-      .toISOString()
-      .slice(0, 10);
-    const url = `https://api.github.com/search/repositories?q=(ai+OR+agent+OR+llm)+pushed:>=${sinceDate}&sort=stars&order=desc&per_page=5`;
-    const res = await fetch(url, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "User-Agent": "Antigravity-Agent-Command-Center",
-      },
-      signal: AbortSignal.timeout(7000),
-    });
-    if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
-    const data = await res.json();
-    for (const repo of data.items || []) {
-      results.push({
-        title: `${repo.full_name} (★${repo.stargazers_count})`,
-        category: source.category,
-        urgency: (repo.stargazers_count || 0) >= 5000 ? "hot" : "watch",
-        source: source.name,
-        url: repo.html_url,
-        summary: (repo.description || "近期活跃的 AI / Agent 开源项目").slice(0, 160),
-      });
-    }
-  } else if (source.type === "rss" && source.url) {
-    const res = await fetch(source.url, {
-      headers: { "User-Agent": "Antigravity-Agent-Command-Center/1.0" },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) throw new Error(`RSS HTTP ${res.status}`);
-    const xml = await res.text();
-    const parsed = parseRssItems(xml, 5);
-    for (const item of parsed) {
-      results.push({
-        title: item.title,
-        category: source.category,
-        urgency: "watch",
-        source: source.name,
-        url: item.url,
-        summary: item.summary || `来自 ${source.name} 的最新追踪条目。`,
-      });
-    }
-  }
-  return results;
-}
+// Real-time Intel Fetchers, Deduplication & Scoring live in ./intel-pipeline.mjs
 
 // ---------------------------------------------------------------------------
 // Build full console snapshot (capped well below 1 MiB)
@@ -888,6 +784,9 @@ async function buildSnapshot(extra = {}) {
   const rejectCount = state.reviews.filter((r) => r.status === "reject").length;
   const hotIntelCount = state.intel.filter((i) => i.urgency === "hot").length;
 
+  const billing = state.billing || defaultBilling();
+  ensureDailyCounter(billing);
+
   return {
     meta: {
       updatedAt: nowIso(),
@@ -895,6 +794,7 @@ async function buildSnapshot(extra = {}) {
       pluginRoot: PLUGIN_ROOT,
       serverEntry: path.join(PLUGIN_ROOT, "src", "server.mjs"),
       userSkillsDir: USER_SKILLS_DIR,
+      lang: state.lang || "en",
       theme: state.theme || "obsidian-studio",
       liveApiConnected: conversations.connected,
       liveApiReason: conversations.reason,
@@ -910,10 +810,25 @@ async function buildSnapshot(extra = {}) {
       hotIntel: hotIntelCount,
       schedulesCount: schedules.length,
       draftsCount: (state.drafts || []).length,
-      enginesReady: (state.engines || []).filter((e) => e.enabled && (e.lastStatus === "ready" || e.kind === "antigravity")).length,
+      enginesReady: (state.engines || []).filter((e) => e.enabled && (e.lastStatus === "ready" || e.kind === "antigravity" || e.kind === "hosted_cloud")).length,
       workflowsCount: (state.workflows || []).length,
       skillsCount: skills.length,
+      credits: billing.credits ?? 50,
     },
+    billing: {
+      plan: billing.plan || "free",
+      credits: billing.credits ?? 50,
+      totalSpentCredits: billing.totalSpentCredits || 0,
+      totalEstimatedCostUsd: Number((billing.totalEstimatedCostUsd || 0).toFixed(4)),
+      dailyCapCredits: billing.dailyCapCredits || 200,
+      todaySpentCredits: billing.todaySpentCredits || 0,
+      byokEnabled: Boolean(billing.byokEnabled),
+      tierCosts: TIER_CREDIT_COST,
+      plans: getPublicPlans(),
+      transactions: (billing.transactions || []).slice(0, 20),
+    },
+    gateway: sanitizeGateway(state.gateway),
+    runs: (state.runs || []).slice(0, 25),
     conversations: conversations.items.slice(0, 30),
     dispatchLog: state.dispatchLog.slice(0, 20),
     drafts: (state.drafts || []).slice(0, 30),
@@ -929,6 +844,8 @@ async function buildSnapshot(extra = {}) {
     reviews: state.reviews.slice(0, 40),
     intel: state.intel.slice(0, 60),
     sources: state.sources.slice(0, 30),
+    dedupRules: state.dedupRules || DEFAULT_DEDUP_RULES,
+    lastPipelineRun: state.lastPipelineRun || null,
     schedules,
     ...extra,
   };
@@ -939,8 +856,42 @@ async function buildSnapshot(extra = {}) {
 // ---------------------------------------------------------------------------
 const server = new McpServer({
   name: "agent-command-center",
-  version: "1.0.0",
+  version: "4.0.0",
 });
+
+// Capture every registered tool so the standalone Web SaaS server shares 100% of handlers
+export const toolRegistry = new Map();
+const _origRegisterTool = server.registerTool.bind(server);
+server.registerTool = (name, config, cb) => {
+  toolRegistry.set(name, { config, cb });
+  return _origRegisterTool(name, config, cb);
+};
+
+export async function applyBillingTopup({ planId, credits, amountUsd, label }) {
+  const plan = CREDIT_PLANS.find((p) => p.id === planId);
+  const addCredits = Number(credits || plan?.credits || 500);
+  const nextPlan = plan?.id === "pro" ? "pro" : plan?.id === "starter" ? "starter" : undefined;
+
+  await mutateState((state) => {
+    if (!state.billing) state.billing = defaultBilling();
+    state.billing.credits = (state.billing.credits || 0) + addCredits;
+    if (nextPlan && state.billing.plan !== "pro") {
+      state.billing.plan = nextPlan;
+    }
+    if (!Array.isArray(state.billing.transactions)) state.billing.transactions = [];
+    state.billing.transactions.unshift({
+      id: uid("tx"),
+      type: "topup",
+      creditsDelta: addCredits,
+      costUsd: amountUsd ?? plan?.priceUsd ?? 0,
+      label: label || `Top-up: ${plan?.nameEn || planId || "Credits"} (+${addCredits} Credits)`,
+      modelUsed: "-",
+      createdAt: nowIso(),
+    });
+    state.billing.transactions = state.billing.transactions.slice(0, 60);
+  });
+  return buildSnapshot();
+}
 
 // UI Resource
 registerAppResource(
@@ -1066,23 +1017,49 @@ server.registerTool(
   },
   async (args) => {
     const { result } = await mutateState((state) => {
+      const dedupRules = { ...DEFAULT_DEDUP_RULES, ...(state.dedupRules || {}) };
+      const cleanTitle = decodeEntities(args.title || "").trim();
+      const cleanSummary = decodeEntities(args.summary || "").trim();
+      const cleanUrl = (args.url || "").trim();
+      const dup = isDuplicateIntel(
+        { title: cleanTitle, url: cleanUrl, category: args.category },
+        state.intel,
+        dedupRules
+      );
+      if (dup.duplicate) {
+        return { skipped: true, reason: dup.reason, title: cleanTitle, category: args.category };
+      }
+
+      const graded = scoreAndGradeItem(
+        {
+          title: cleanTitle,
+          category: args.category,
+          summary: cleanSummary,
+          baseScore: args.urgency === "hot" ? 76 : args.urgency === "normal" ? 30 : 50,
+        },
+        DEFAULT_SCORING_RULES
+      );
       const item = {
         id: uid("intel"),
-        title: args.title.trim(),
+        title: cleanTitle,
         category: args.category,
-        urgency: args.urgency || "watch",
+        urgency: args.urgency || graded.urgency,
+        heatScore: graded.heatScore,
         source: (args.source || "热点收集 Agent").trim(),
-        url: (args.url || "").trim(),
-        summary: (args.summary || "").trim(),
+        url: cleanUrl,
+        summary: cleanSummary,
         createdAt: nowIso(),
       };
       state.intel.unshift(item);
-      state.intel = state.intel.slice(0, 120);
-      return item;
+      state.intel = state.intel.slice(0, DEFAULT_SCORING_RULES.maxStoredIntel);
+      return { skipped: false, item };
     });
     const snapshot = await buildSnapshot();
+    const msg = result.skipped
+      ? `去重跳过重复情报「${result.title}」(${result.reason})`
+      : `已发布情报「${result.item.title}」(${result.item.category}, ${result.item.urgency})`;
     return {
-      content: [{ type: "text", text: `已发布情报「${result.title}」(${result.category})` }],
+      content: [{ type: "text", text: msg }],
       structuredContent: snapshot,
     };
   }
@@ -1288,6 +1265,69 @@ registerAppTool(
 // ---------------------------------------------------------------------------
 async function executeAgainstEngine(engine, { title, prompt, model, role, tags }) {
   const started = Date.now();
+  if (engine?.kind === "hosted_cloud") {
+    const state = await loadState();
+    const billing = state.billing || defaultBilling();
+    const tier = model || (role === "collector" ? "flash" : "pro");
+    const res = await runHostedCompletion({
+      gateway: state.gateway || defaultGateway(),
+      billing,
+      tier,
+      title,
+      systemPrompt:
+        "You are an autonomous specialist inside Fox AI Office. Respond clearly with structured Markdown, concise actionable takeaways, and clean formatting.",
+      userPrompt: prompt,
+    });
+
+    await mutateState((st) => {
+      if (!st.billing) st.billing = defaultBilling();
+      ensureDailyCounter(st.billing);
+      if (res.ok && res.creditsCharged > 0) {
+        st.billing.credits = Math.max(0, (st.billing.credits || 0) - res.creditsCharged);
+        st.billing.totalSpentCredits = (st.billing.totalSpentCredits || 0) + res.creditsCharged;
+        st.billing.todaySpentCredits = (st.billing.todaySpentCredits || 0) + res.creditsCharged;
+        st.billing.totalEstimatedCostUsd = (st.billing.totalEstimatedCostUsd || 0) + (res.costUsd || 0);
+        if (!Array.isArray(st.billing.transactions)) st.billing.transactions = [];
+        st.billing.transactions.unshift({
+          id: uid("tx"),
+          type: "spend",
+          creditsDelta: -res.creditsCharged,
+          costUsd: res.costUsd || 0,
+          label: title,
+          modelUsed: res.modelUsed,
+          createdAt: nowIso(),
+        });
+        st.billing.transactions = st.billing.transactions.slice(0, 60);
+      }
+      if (!Array.isArray(st.runs)) st.runs = [];
+      st.runs.unshift({
+        id: uid("run"),
+        title,
+        role: role || "custom",
+        engine: "hosted_cloud",
+        model: res.modelUsed,
+        creditsCharged: res.creditsCharged || 0,
+        costUsd: res.costUsd || 0,
+        prompt: prompt.slice(0, 400),
+        output: res.output,
+        status: !res.ok ? "error" : res.simulated ? "simulated" : "ok",
+        latencyMs: res.latencyMs,
+        createdAt: nowIso(),
+      });
+      st.runs = st.runs.slice(0, 40);
+    });
+
+    return {
+      ok: res.ok,
+      engineKind: "hosted_cloud",
+      simulated: Boolean(res.simulated),
+      creditsCharged: res.creditsCharged || 0,
+      modelUsed: res.modelUsed,
+      output: res.output,
+      latencyMs: res.latencyMs,
+    };
+  }
+
   if (!engine || engine.kind === "antigravity") {
     const createRes = await callConversationService("CreateConversation", {
       title,
@@ -1740,23 +1780,42 @@ registerAppTool(
         latencyMs: 180,
       };
     } else if (step.prompt === "__INTERNAL_REFRESH_FEEDS__") {
-      const targets = (state.sources || []).filter((s) => s.enabled);
-      let added = 0;
-      const started = Date.now();
-      await Promise.all(
-        targets.map(async (src) => {
-          try {
-            const items = await fetchSourceItems(src);
-            added += items.length;
-          } catch {
-            // ignore per-source failure
-          }
-        })
-      );
+      const run = await runIntelPipeline({
+        sources: state.sources || [],
+        existingIntel: state.intel || [],
+        category: "all",
+        minUrgency: "watch",
+        maxPerCategory: 5,
+        maxTotal: 16,
+        dedupRules: state.dedupRules || DEFAULT_DEDUP_RULES,
+        scoringRules: DEFAULT_SCORING_RULES,
+      });
+      await mutateState((s) => {
+        const statusMap = new Map(run.sourceStatuses.map((st) => [st.sourceId, st]));
+        for (const src of s.sources) {
+          const st = statusMap.get(src.id);
+          if (!st) continue;
+          if (st.ok) src.lastFetchedAt = run.ranAt;
+          src.lastError = st.ok ? null : st.error;
+          src.lastCount = st.fetchedCount;
+        }
+        s.intel = [...run.addedItems, ...s.intel].slice(0, DEFAULT_SCORING_RULES.maxStoredIntel);
+        s.lastPipelineRun = {
+          ranAt: run.ranAt,
+          checkedSources: run.checkedSources,
+          rawCount: run.rawCount,
+          dedupSkipped: run.dedupSkipped,
+          urgencyFiltered: run.urgencyFiltered,
+          addedCount: run.addedCount,
+          hotCount: run.hotCount,
+          errors: run.errors,
+          latencyMs: run.latencyMs,
+        };
+      });
       stepResult = {
-        ok: true,
-        output: `扫描 ${targets.length} 个数据源，捕获 ${added} 条实时情报并传递至下游节点。`,
-        latencyMs: Date.now() - started,
+        ok: run.checkedSources > 0 && run.errors.length < run.checkedSources,
+        output: `扫描 ${run.checkedSources} 个数据源，原始 ${run.rawCount} 条，去重跳过 ${run.dedupSkipped} 条，新增入库 ${run.addedCount} 条（高热 ${run.hotCount} 条）。`,
+        latencyMs: run.latencyMs,
       };
     } else {
       const fullPrompt = previousOutput
@@ -1999,63 +2058,60 @@ registerAppTool(
   server,
   "app_refresh_feeds",
   {
-    description: "Fetch real-time intel from enabled sources (HN, GitHub AI, RSS)",
+    description: "Fetch real-time intel from enabled multi-channel sources (AI/OSS, Social Trends, Finance, Competitor RSS) with deduplication and hotness grading",
     inputSchema: {
       category: z.enum(["all", "ai_tech", "social_trend", "finance", "competitor"]).optional(),
+      minUrgency: z.enum(["hot", "watch", "normal"]).optional(),
     },
     _meta: APP_ONLY,
   },
-  async ({ category }) => {
+  async ({ category, minUrgency }) => {
     const state = await loadState();
-    const targets = state.sources.filter(
-      (s) => s.enabled && (!category || category === "all" || s.category === category)
-    );
-    const fetched = [];
-    const errors = [];
+    const run = await runIntelPipeline({
+      sources: state.sources,
+      existingIntel: state.intel,
+      category: category || "all",
+      minUrgency: minUrgency || "normal",
+      maxPerCategory: DEFAULT_SCORING_RULES.maxItemsPerCategory,
+      maxTotal: 24,
+      dedupRules: state.dedupRules || DEFAULT_DEDUP_RULES,
+      scoringRules: DEFAULT_SCORING_RULES,
+    });
 
-    await Promise.all(
-      targets.map(async (src) => {
-        try {
-          const items = await fetchSourceItems(src);
-          fetched.push({ srcId: src.id, items });
-        } catch (err) {
-          errors.push(`${src.name}: ${err?.message || "抓取失败"}`);
-        }
-      })
-    );
-
-    let addedCount = 0;
     await mutateState((s) => {
-      const existingKeys = new Set(
-        s.intel.map((i) => (i.url || i.title).toLowerCase())
-      );
-      const ts = nowIso();
-      for (const batch of fetched) {
-        const src = s.sources.find((x) => x.id === batch.srcId);
-        if (src) src.lastFetchedAt = ts;
-        for (const item of batch.items) {
-          const key = (item.url || item.title).toLowerCase();
-          if (existingKeys.has(key)) continue;
-          existingKeys.add(key);
-          s.intel.unshift({
-            id: uid("intel"),
-            ...item,
-            createdAt: ts,
-          });
-          addedCount++;
-        }
+      const statusMap = new Map(run.sourceStatuses.map((st) => [st.sourceId, st]));
+      for (const src of s.sources) {
+        const st = statusMap.get(src.id);
+        if (!st) continue;
+        if (st.ok) src.lastFetchedAt = run.ranAt;
+        src.lastError = st.ok ? null : st.error;
+        src.lastCount = st.fetchedCount;
       }
-      s.intel = s.intel.slice(0, 120);
+      s.intel = [...run.addedItems, ...s.intel].slice(0, DEFAULT_SCORING_RULES.maxStoredIntel);
+      s.lastPipelineRun = {
+        ranAt: run.ranAt,
+        checkedSources: run.checkedSources,
+        rawCount: run.rawCount,
+        dedupSkipped: run.dedupSkipped,
+        urgencyFiltered: run.urgencyFiltered,
+        addedCount: run.addedCount,
+        hotCount: run.hotCount,
+        errors: run.errors,
+        latencyMs: run.latencyMs,
+      };
     });
 
     const snapshot = await buildSnapshot({
       feedRefreshResult: {
-        addedCount,
-        checkedSources: targets.length,
-        errors,
+        addedCount: run.addedCount,
+        hotCount: run.hotCount,
+        dedupSkipped: run.dedupSkipped,
+        rawCount: run.rawCount,
+        checkedSources: run.checkedSources,
+        errors: run.errors,
       },
     });
-    return { content: [{ type: "text", text: `added_${addedCount}` }], structuredContent: snapshot };
+    return { content: [{ type: "text", text: `added_${run.addedCount}` }], structuredContent: snapshot };
   }
 );
 
@@ -2198,12 +2254,122 @@ registerAppTool(
   }
 );
 
+registerAppTool(
+  server,
+  "app_set_lang",
+  {
+    description: "Switch UI language between English (en) and Chinese (zh)",
+    inputSchema: { lang: z.enum(["en", "zh"]) },
+    _meta: APP_ONLY,
+  },
+  async ({ lang }) => {
+    await mutateState((state) => {
+      state.lang = lang;
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: `lang_${lang}` }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_save_gateway",
+  {
+    description: "Configure unified hosted LLM relay (OpenRouter or OpenAI-compatible gateway)",
+    inputSchema: {
+      provider: z.enum(["openrouter", "openai_compatible"]).optional(),
+      baseUrl: z.string().optional(),
+      apiKey: z.string().optional(),
+      fastModel: z.string().optional(),
+      proModel: z.string().optional(),
+      liteModel: z.string().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    await mutateState((state) => {
+      if (!state.gateway) state.gateway = defaultGateway();
+      if (args.provider) state.gateway.provider = args.provider;
+      if (args.baseUrl !== undefined) state.gateway.baseUrl = args.baseUrl.trim();
+      if (args.apiKey !== undefined && args.apiKey !== "••••••••") {
+        state.gateway.apiKey = args.apiKey.trim();
+      }
+      if (args.fastModel) state.gateway.fastModel = args.fastModel.trim();
+      if (args.proModel) state.gateway.proModel = args.proModel.trim();
+      if (args.liteModel) state.gateway.liteModel = args.liteModel.trim();
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "gateway_saved" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_update_billing_prefs",
+  {
+    description: "Update daily credit safety cap or BYOK toggle",
+    inputSchema: {
+      dailyCapCredits: z.number().int().min(10).max(50000).optional(),
+      byokEnabled: z.boolean().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async ({ dailyCapCredits, byokEnabled }) => {
+    await mutateState((state) => {
+      if (!state.billing) state.billing = defaultBilling();
+      if (dailyCapCredits !== undefined) state.billing.dailyCapCredits = dailyCapCredits;
+      if (byokEnabled !== undefined) state.billing.byokEnabled = byokEnabled;
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "billing_updated" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_demo_topup",
+  {
+    description: "Sandbox / local test credit top-up for verifying the checkout-to-credit flow",
+    inputSchema: { planId: z.enum(["starter", "pro", "power"]) },
+    _meta: APP_ONLY,
+  },
+  async ({ planId }) => {
+    const snapshot = await applyBillingTopup({
+      planId,
+      label: `Sandbox Top-Up (${planId.toUpperCase()})`,
+    });
+    return { content: [{ type: "text", text: `topup_${planId}` }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_clear_runs",
+  {
+    description: "Clear saved hosted execution result cards",
+    inputSchema: {},
+    _meta: APP_ONLY,
+  },
+  async () => {
+    await mutateState((state) => {
+      state.runs = [];
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "cleared" }], structuredContent: snapshot };
+  }
+);
+
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
 
-main().catch((err) => {
-  console.error("[agent-command-center] Fatal error:", err);
-  process.exit(1);
-});
+const isDirectEntry =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectEntry) {
+  main().catch((err) => {
+    console.error("[agent-command-center] Fatal error:", err);
+    process.exit(1);
+  });
+}
