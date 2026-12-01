@@ -13,6 +13,7 @@ const THEMES = [
   {
     id: "obsidian-studio",
     key: "1",
+    free: true,
     swatch: "#dfa96a",
     name: "深夜暖光工作室",
     en: "Cozy Obsidian",
@@ -29,6 +30,7 @@ const THEMES = [
   {
     id: "cyber-bunker",
     key: "2",
+    free: false,
     swatch: "#38e8ff",
     name: "赛博像素指挥舱",
     en: "Neon Cyber Bunker",
@@ -45,6 +47,7 @@ const THEMES = [
   {
     id: "sunlit-atelier",
     key: "3",
+    free: true,
     swatch: "#c8643c",
     name: "晨光北欧像素画室",
     en: "Sunlit Atelier",
@@ -61,6 +64,7 @@ const THEMES = [
   {
     id: "retro-guild",
     key: "4",
+    free: false,
     swatch: "#e0af52",
     name: "16-Bit 像素冒险公会",
     en: "JRPG Guildhall",
@@ -77,6 +81,7 @@ const THEMES = [
   {
     id: "gameboy-lab",
     key: "5",
+    free: false,
     swatch: "#76ee8e",
     name: "复古绿幕终端实验室",
     en: "Phosphor Lab",
@@ -228,6 +233,111 @@ const SKILL_ICON_CHOICES = ["🧩", "🔥", "🛡️", "🎨", "✍️", "📡",
 
 const COMMUNITY_SKILL_PRESETS = [
   {
+    slug: "x-thread-writer",
+    displayName: "X Thread & Viral Hook Writer",
+    icon: "🚀",
+    category: "Growth & Social",
+    markdown: `---
+name: x-thread-writer
+description: Turn any product launch, news story, or rough idea into a high-retention 7-tweet X thread with 3 scroll-stopping hooks.
+---
+
+# X Thread & Viral Hook Writer
+
+## 1. Extract the Contrarian Hook
+Identify the sharpest curiosity gap, metric, or visual proof point.
+
+## 2. Draft 3 Opening Hooks
+Provide 3 distinct tweet-1 hooks (Story, Contrarian, Numbered Breakdown).
+
+## 3. Write 7-Tweet Thread + CTA
+Short punchy lines, concrete examples, and a crisp closing call-to-action.`,
+  },
+  {
+    slug: "daily-builder-brief",
+    displayName: "HN & GitHub Daily Builder Brief",
+    icon: "🔥",
+    category: "Tech & Intel",
+    markdown: `---
+name: daily-builder-brief
+description: Curate today's highest-signal AI launches, open-source breakouts, and indie monetization opportunities in a 2-minute brief.
+---
+
+# Daily Builder Brief
+
+## 1. Top 5 High-Signal Releases
+Summarize the 5 most impactful developer & AI launches from the last 24h.
+
+## 2. Why It Matters
+Give 1 sharp sentence per item on business or engineering impact.
+
+## 3. Opportunity Radar
+Highlight 1 concrete gap or micro-SaaS angle builders can ship this week.`,
+  },
+  {
+    slug: "competitor-teardown",
+    displayName: "Competitor Landing Page Teardown",
+    icon: "🔍",
+    category: "Strategy & Pricing",
+    markdown: `---
+name: competitor-teardown
+description: Dissect any competitor's positioning, pricing tiers, conversion hooks, and wedge opportunities into an executive teardown.
+---
+
+# Competitor Teardown
+
+## 1. Positioning & ICP
+Clarify their headline promise and core paying customer.
+
+## 2. Pricing & Paywall Audit
+Break down Free / Pro / Team tiers and where upgrades trigger.
+
+## 3. Unfair Wedge Playbook
+List 3 concrete product or UX moves to outflank them.`,
+  },
+  {
+    slug: "pr-code-auditor",
+    displayName: "PR Security & Bug Auditor",
+    icon: "🛡️",
+    category: "Dev & Supervisor",
+    markdown: `---
+name: pr-code-auditor
+description: Audit git diffs or code snippets for security bugs, race conditions, missing edge cases, and P0/P1/P2 remediation steps.
+---
+
+# PR Security & Bug Audit
+
+## 1. Critical Risk Scan
+Flag auth leaks, injection risks, unhandled errors, and data loss paths.
+
+## 2. Edge Cases & Test Gaps
+Identify missing assertions and brittle assumptions.
+
+## 3. Verdict & Fix Checklist
+Output PASS / REJECT with concrete file-level fix steps.`,
+  },
+  {
+    slug: "exec-research-memo",
+    displayName: "YC-Style 1-Pager Research Memo",
+    icon: "📊",
+    category: "Research & Strategy",
+    markdown: `---
+name: exec-research-memo
+description: Distill messy notes, market links, or brainstorms into a crisp investor-ready 1-page decision memo with risks and next steps.
+---
+
+# Executive 1-Pager Memo
+
+## 1. Core Thesis
+State the decision or market bet in two crisp sentences.
+
+## 2. Evidence & Unit Economics
+Summarize key numbers, constraints, and trade-offs.
+
+## 3. 7-Day Action Plan
+Output 3 concrete owners/milestones to validate immediately.`,
+  },
+  {
     slug: "xhs-viral-rewriter",
     displayName: "小红书 / 公众号爆款改写官",
     icon: "✍️",
@@ -248,48 +358,6 @@ description: 把任意长文、新闻热点或产品卖点一键改写为高点�
 ## 3. 输出结构化正文与标签
 按「黄金开头 → 分点干货 → 互动结尾」输出正文，并附带 8 个高热精准 Hashtag。`,
   },
-  {
-    slug: "competitor-teardown",
-    displayName: "竞品官网与商业模式拆解官",
-    icon: "🔍",
-    category: "竞品与商业",
-    markdown: `---
-name: competitor-teardown
-description: 输入竞品名称或官网链接，系统拆解其定位、定价策略、核心功能卖点与可切入的差异化机会。
----
-
-# 竞品深度拆解分析
-
-## 1. 产品定位与目标客群
-梳理竞品的一句话价值主张与核心付费人群。
-
-## 2. 定价阶梯与变现分析
-分析 Free / Pro / Team 套餐边界与付费转化钩子。
-
-## 3. 差异化切入建议
-列出 3 个竞品薄弱点及我方可以反超的具体功能或视觉体验点。`,
-  },
-  {
-    slug: "github-repo-auditor",
-    displayName: "GitHub 开源项目深度体检官",
-    icon: "🛡️",
-    category: "开发与架构",
-    markdown: `---
-name: github-repo-auditor
-description: 快速审查本地或开源仓库的目录架构、安全隐患、性能瓶颈与二次开发切入点。
----
-
-# 仓库架构与质量体检
-
-## 1. 架构全景图
-梳理项目核心入口、数据流与外部依赖。
-
-## 2. 风险与坏味道扫描
-检查硬编码密钥、未处理异常、性能热点与测试覆盖缺失。
-
-## 3. 优先级改造清单
-按 P0 / P1 / P2 输出最值得优先落地的优化建议。`,
-  },
 ];
 
 const SCENES = window.__THEME_SCENES__ || {};
@@ -297,7 +365,11 @@ const SCENES = window.__THEME_SCENES__ || {};
 const ui = {
   snapshot: null,
   lang: IS_STANDALONE_WEB ? "en" : "zh",
+  persona: "all",
+  showPersonaBar: false,
   theme: "obsidian-studio",
+  proPreviewTimer: null,
+  proPreviewTheme: null,
   showThemePicker: false,
   showBillingModal: false,
   pureDiorama: false,
@@ -388,6 +460,39 @@ function esc(str = "") {
     .replace(/'/g, "&#39;");
 }
 
+function renderLiteMarkdown(raw = "") {
+  const safe = esc(raw);
+  const lines = safe.split(/\r?\n/);
+  const out = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      out.push('<div style="height:5px"></div>');
+      continue;
+    }
+    const fmtInline = (s) =>
+      s
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    if (trimmed.startsWith("#### ")) {
+      out.push(`<h4>${fmtInline(trimmed.slice(5))}</h4>`);
+    } else if (trimmed.startsWith("### ")) {
+      out.push(`<h3>${fmtInline(trimmed.slice(4))}</h3>`);
+    } else if (trimmed.startsWith("## ")) {
+      out.push(`<h3>${fmtInline(trimmed.slice(3))}</h3>`);
+    } else if (trimmed.startsWith("&gt; ")) {
+      out.push(`<blockquote>${fmtInline(trimmed.slice(5))}</blockquote>`);
+    } else if (/^[-*]\s+/.test(trimmed)) {
+      out.push(`<p>• ${fmtInline(trimmed.replace(/^[-*]\s+/, ""))}</p>`);
+    } else if (/^\d+\.\s+/.test(trimmed)) {
+      out.push(`<p>${fmtInline(trimmed)}</p>`);
+    } else {
+      out.push(`<p>${fmtInline(trimmed)}</p>`);
+    }
+  }
+  return `<div class="md-rich">${out.join("")}</div>`;
+}
+
 function fmtTime(iso) {
   if (!iso) return "--";
   const d = new Date(iso);
@@ -433,12 +538,48 @@ function applyStudioTheme(themeId) {
   document.documentElement.setAttribute("data-studio-theme", ui.theme);
 }
 
+function isThemeUnlocked(themeId) {
+  const meta = getThemeMeta(themeId);
+  if (meta.free) return true;
+  const plan = ui.snapshot?.billing?.plan || "free";
+  return plan !== "free";
+}
+
 async function switchStudioTheme(themeId) {
+  const meta = getThemeMeta(themeId);
+  if (ui.proPreviewTimer) {
+    clearTimeout(ui.proPreviewTimer);
+    ui.proPreviewTimer = null;
+  }
+
+  if (!isThemeUnlocked(themeId)) {
+    const prevSaved = ui.snapshot?.meta?.theme || "obsidian-studio";
+    ui.proPreviewTheme = themeId;
+    applyStudioTheme(themeId);
+    playSfx("theme");
+    render();
+    toast(
+      tr(
+        `Previewing Pro Studio "${meta.en}" (15s). Unlock all 5 forever with the $9 Starter Pack!`,
+        `正在预览 Pro 皮肤「${meta.name}」(15秒)，\$9 入门包即可永久解锁全套 5 款皮肤！`
+      ),
+      "warn"
+    );
+    ui.proPreviewTimer = setTimeout(() => {
+      if (ui.proPreviewTheme === themeId && !isThemeUnlocked(themeId)) {
+        ui.proPreviewTheme = null;
+        applyStudioTheme(isThemeUnlocked(prevSaved) ? prevSaved : "obsidian-studio");
+        render();
+      }
+    }, 15000);
+    return;
+  }
+
+  ui.proPreviewTheme = null;
   applyStudioTheme(themeId);
   playSfx("theme");
   render();
-  const meta = getThemeMeta(themeId);
-  toast(`已切换皮肤：${meta.name} (${meta.en})`, "success");
+  toast(tr(`Theme switched: ${meta.en}`, `已切换皮肤：${meta.name} (${meta.en})`), "success");
   await callTool("app_set_theme", { theme: ui.theme }, true);
 }
 
@@ -470,6 +611,9 @@ async function callTool(name, args = {}, silent = false) {
       }
       if (res.structuredContent.meta?.lang) {
         ui.lang = res.structuredContent.meta.lang;
+      }
+      if (res.structuredContent.meta?.persona) {
+        ui.persona = res.structuredContent.meta.persona;
       }
     }
     return res?.structuredContent || null;
@@ -653,7 +797,7 @@ function renderLeftRail(snap) {
   const k = snap.kpis || {};
   const live = snap.meta?.liveApiConnected;
 
-  const navs = [
+  const allNavs = [
     { id: "radar", icon: "⊞", label: tr("AI Office", "AI Office"), count: String(k.runningAgents || 0).padStart(2, "0") },
     { id: "skills", icon: "🧩", label: tr("Skill Store", "Skill 工坊"), count: String(k.skillsCount || 0).padStart(2, "0") },
     { id: "workflow", icon: "◈", label: tr("Pixel Flows", "像素工作流"), count: String(k.workflowsCount || 3).padStart(2, "0") },
@@ -663,6 +807,13 @@ function renderLeftRail(snap) {
     { id: "kanban", icon: "▦", label: tr("Quest Board", "任务看板"), count: String(k.activeTasks || 0).padStart(2, "0") },
     { id: "intel", icon: "✦", label: tr("Intel Feed", "热点情报"), count: String(k.totalIntel || 0).padStart(2, "0") },
   ];
+  const PERSONA_TABS = {
+    builder: ["radar", "skills", "supervisor", "kanban", "workflow", "engines"],
+    creator: ["radar", "skills", "intel", "workflow", "drafts"],
+    all: allNavs.map((n) => n.id),
+  };
+  const visibleIds = PERSONA_TABS[ui.persona] || PERSONA_TABS.all;
+  const navs = allNavs.filter((n) => visibleIds.includes(n.id) || ui.activeTab === n.id);
 
   return `
     <aside class="left-rail">
@@ -727,16 +878,17 @@ function renderThemePicker() {
       <div class="theme-cards">
         ${THEMES.map((t) => {
           const active = ui.theme === t.id;
+          const unlocked = isThemeUnlocked(t.id);
           const imgSrc = SCENES[t.id] || "";
           return `
             <button class="theme-card ${active ? "active" : ""}" data-set-theme="${t.id}">
               ${imgSrc ? `<img class="theme-thumb" src="${imgSrc}" alt="${esc(t.name)}" />` : `<div class="theme-thumb"></div>`}
               <div class="theme-card-meta">
                 <div class="theme-card-name">
-                  <span>${t.key}. ${esc(t.name)}</span>
-                  ${active ? `<span style="color:var(--accent)">●</span>` : ""}
+                  <span>${t.key}. ${esc(ui.lang === "en" ? t.en : t.name)}</span>
+                  ${unlocked ? (active ? `<span style="color:var(--accent)">●</span>` : "") : `<span class="badge badge-warn" style="font-size:9.5px;padding:0 4px">PRO</span>`}
                 </div>
-                <div class="theme-card-tag">${esc(t.tag)}</div>
+                <div class="theme-card-tag">${esc(ui.lang === "en" ? t.tagEn : t.tag)}</div>
               </div>
             </button>`;
         }).join("")}
@@ -995,10 +1147,11 @@ function renderSkillsTab(snap) {
           ui.showInstallSkill
             ? `<div class="item-card stack" style="gap:10px">
                 <div class="pill-group">
-                  <button class="pill ${ui.installMode === "url" ? "active" : ""}" data-install-mode="url">🔗 GitHub / Raw 链接安装</button>
-                  <button class="pill ${ui.installMode === "markdown" ? "active" : ""}" data-install-mode="markdown">📝 粘贴 SKILL.md 原文</button>
-                  <button class="pill ${ui.installMode === "local" ? "active" : ""}" data-install-mode="local">📂 导入本地路径</button>
-                  <button class="pill ${ui.installMode === "presets" ? "active" : ""}" data-install-mode="presets">✨ 精选模板一键体验</button>
+                  <button class="pill ${ui.installMode === "presets" ? "active" : ""}" data-install-mode="presets">✨ ${tr("Featured Pack (6)", "精选模板 (6)")}</button>
+                  <button class="pill ${ui.installMode === "url" ? "active" : ""}" data-install-mode="url">🔗 GitHub / URL</button>
+                  <button class="pill ${ui.installMode === "markdown" ? "active" : ""}" data-install-mode="markdown">📝 SKILL.md</button>
+                  <button class="pill ${ui.installMode === "json_bundle" ? "active" : ""}" data-install-mode="json_bundle">📦 ${tr("Share JSON", "导入分享包")}</button>
+                  <button class="pill ${ui.installMode === "local" ? "active" : ""}" data-install-mode="local">📂 ${tr("Local Path", "本地路径")}</button>
                 </div>
 
                 ${
@@ -1101,12 +1254,15 @@ function renderSkillsTab(snap) {
                     </div>
                   </div>
                   <div class="row">
+                    <button class="btn btn-xs" data-export-skill="${esc(sel.id)}" title="${tr("Export SKILL.md + Pixel UI JSON to share", "导出可分享的 Skill + 像素表单 JSON 包")}">
+                      ↗ ${tr("Share JSON", "导出分享")}
+                    </button>
                     <button class="btn btn-xs ${ui.editingWrapper ? "btn-primary" : ""}" data-action="toggle-edit-wrapper">
-                      ${ui.editingWrapper ? "返回运行界面" : "🎨 自定义套壳 UI"}
+                      ${ui.editingWrapper ? tr("Back to App", "返回运行界面") : tr("🎨 Customize UI", "🎨 自定义套壳 UI")}
                     </button>
                     ${
                       sel.scope === "user"
-                        ? `<button class="btn btn-xs btn-danger" data-del-user-skill="${esc(sel.slug)}">卸载</button>`
+                        ? `<button class="btn btn-xs btn-danger" data-del-user-skill="${esc(sel.slug)}">${tr("Remove", "卸载")}</button>`
                         : ""
                     }
                   </div>
@@ -1214,13 +1370,14 @@ function renderWrappedSkillRunner(sel, engines, workflows) {
           <select id="skill-target-wf" class="select" style="width:auto;padding:4px 7px;font-size:11.5px">
             ${workflows.map((w) => `<option value="${esc(w.id)}">${esc(w.name.slice(0, 14))}…</option>`).join("")}
           </select>
-          <button type="button" class="btn btn-xs" data-action="add-skill-wf">◈ 加入工作流</button>
+          <button type="button" class="btn btn-xs" data-action="add-skill-wf">◈ ${tr("Add to Flow", "加入工作流")}</button>
         </div>
         <button type="submit" class="btn btn-primary" ${ui.busy ? "disabled" : ""}>
-          ▶ 运行「${esc(sel.ui?.displayName || sel.name)}」↗
+          ▶ ${tr("Run", "运行")}「${esc(sel.ui?.displayName || sel.name)}」(${runEng === "hosted_cloud" ? (ui.snapshot?.billing?.byokEnabled ? "BYOK 0 Cr" : `${ui.skillRunModel === "pro" ? "5" : ui.skillRunModel === "flash_lite" ? "1" : "2"} Cr`) : "Local"}) ↗
         </button>
       </div>
     </form>
+    ${renderLiveRunsSection(ui.snapshot)}
   `;
 }
 
@@ -2116,7 +2273,7 @@ function renderLiveRunsSection(snap) {
                 <span class="badge mono">${r.latencyMs || 0}ms</span>
               </div>
             </div>
-            <div class="result-output">${esc(r.output)}</div>
+            <div class="result-output">${renderLiteMarkdown(r.output)}</div>
             <div class="row" style="justify-content:space-between">
               <span class="item-meta" style="margin:0">${fmtTime(r.createdAt)}</span>
               <div class="row" style="gap:6px">
@@ -2265,6 +2422,61 @@ function renderBillingModal(snap) {
   `;
 }
 
+function renderPersonaBanner(snap) {
+  const show = ui.showPersonaBar || (snap.meta && !snap.meta.onboardingDone);
+  if (!show) return "";
+  const cards = [
+    {
+      id: "builder",
+      icon: "🚀",
+      title: tr("Indie Builder & Dev Ops", "独立开发者 / 监工模式"),
+      desc: tr("Focus on AI Office, Skill Store, Git Supervisor, Quest Kanban & Multi-Engine Flows.", "聚焦 AI Office、Skill 套壳、Git 开发监工、任务看板与跨引擎工作流。"),
+    },
+    {
+      id: "creator",
+      icon: "🔥",
+      title: tr("Creator, Intel & Research", "情报 / 内容 / 投研工厂"),
+      desc: tr("Focus on AI Office, Skill Store, Live 4-Domain Intel Feed, Flows & Drafts.", "聚焦 AI Office、爆款改写 Skill、4 大领域热点情报流与定时简报。"),
+    },
+    {
+      id: "all",
+      icon: "⚡",
+      title: tr("Full Command Center (All)", "全功能总控（全部模块）"),
+      desc: tr("Keep every module visible including OpenClaw/MyClaw, Hermes & Webhook Gateways.", "展开全部 8 大模块，包含 MyClaw / Hermes / Webhook 多引擎网关。"),
+    },
+  ];
+  return `
+    <section class="persona-banner">
+      <div class="row" style="justify-content:space-between">
+        <strong style="font-size:12.5px">🎭 ${tr("Pick Your Workspace Focus (hides clutter, switch anytime)", "选择你的工作台剧本（自动精简侧栏，随时可切换）")}</strong>
+        <button class="btn btn-xs" data-set-persona="${esc(ui.persona)}">${tr("Skip", "跳过")}</button>
+      </div>
+      <div class="persona-grid">
+        ${cards
+          .map(
+            (c) => `
+          <button class="persona-card ${ui.persona === c.id ? "active" : ""}" data-set-persona="${c.id}">
+            <div style="font-weight:700;font-size:12.5px">${c.icon} ${esc(c.title)}</div>
+            <div style="font-size:11.5px;color:var(--ink-dim)">${esc(c.desc)}</div>
+          </button>`
+          )
+          .join("")}
+      </div>
+    </section>
+  `;
+}
+
+function renderProPreviewBanner() {
+  if (!ui.proPreviewTheme) return "";
+  const meta = getThemeMeta(ui.proPreviewTheme);
+  return `
+    <div class="pro-preview-bar">
+      <span>✦ ${tr(`Live Previewing Pro Studio "${meta.en}" — Unlock all 5 dynamic pixel studios forever with the $9 Starter Pack (includes 500 Credits).`, `正在限时预览 Pro 皮肤「${meta.name}」— 仅需 \$9 入门包（含 500 能量点）即可永久解锁全套 5 款像素工作室。`)}</span>
+      <button class="btn btn-primary btn-xs" data-action="open-billing">${tr("Unlock All 5 ($9) →", "立即解锁 (\$9) →")}</button>
+    </div>
+  `;
+}
+
 function renderPalette() {
   if (!ui.paletteOpen) return "";
   const items = getPaletteCommands();
@@ -2347,6 +2559,7 @@ function render() {
             <button class="btn mono" data-action="toggle-lang" title="Switch English / 中文">
               ${ui.lang === "en" ? "EN" : "中"}
             </button>
+            <button class="btn" data-action="toggle-persona" title="${tr("Workspace Focus Persona", "切换工作台剧本")}">🎭</button>
             <button class="btn" data-action="toggle-sfx" title="8-bit SFX">
               ${ui.sfxEnabled ? "🔊" : "🔇"}
             </button>
@@ -2357,6 +2570,8 @@ function render() {
           </div>
         </header>
 
+        ${renderProPreviewBanner()}
+        ${renderPersonaBanner(ui.snapshot)}
         ${ui.showThemePicker ? renderThemePicker() : ""}
         ${mainBody}
       </main>
@@ -2403,6 +2618,40 @@ function bindEvents() {
     ui.pureDiorama = !ui.pureDiorama;
     playSfx("click");
     render();
+  });
+
+  document.querySelector('[data-action="toggle-persona"]')?.addEventListener("click", () => {
+    ui.showPersonaBar = !ui.showPersonaBar;
+    playSfx("click");
+    render();
+  });
+
+  document.querySelectorAll("[data-set-persona]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const persona = btn.getAttribute("data-set-persona");
+      ui.persona = persona;
+      ui.showPersonaBar = false;
+      playSfx("theme");
+      render();
+      await callTool("app_set_persona", { persona, onboardingDone: true }, true);
+      toast(tr(`Workspace preset: ${persona}`, `已切换工作台剧本：${persona}`), "success");
+    });
+  });
+
+  document.querySelectorAll("[data-export-skill]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const skillId = btn.getAttribute("data-export-skill");
+      const res = await callTool("app_export_skill_bundle", { skillId });
+      if (res?.exportedBundle) {
+        const jsonStr = JSON.stringify(res.exportedBundle, null, 2);
+        try {
+          await navigator.clipboard.writeText(jsonStr);
+          toast(tr("Shareable Skill + UI JSON copied! Anyone can import it in 1 click.", "已复制可分享的 Skill + 像素表单 JSON 包！"), "success");
+        } catch {
+          toast(tr("Exported bundle ready", "已导出 Skill 分享包"), "info");
+        }
+      }
+    });
   });
 
   document.querySelector('[data-action="toggle-lang"]')?.addEventListener("click", async () => {

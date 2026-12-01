@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fox AI Office — Cozy Pixel-Art Multi-Agent Studio &amp; Skill UI Wrapper</title>
+  <style>
+    :root {
+      --bg: #121316;
+      --surface: #1a1c22;
+      --surface-2: #22252e;
+      --ink: #f4f1ec;
+      --ink-dim: #a0a3ae;
+      --border: #2c2f3a;
+      --accent: #dfa96a;
+      --accent-soft: rgba(223, 169, 106, 0.14);
+      --green: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+      line-height: 1.6;
+    }
+    a { color: inherit; text-decoration: none; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+    nav {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 0; border-bottom: 1px solid var(--border);
+    }
+    .logo { font-weight: 800; letter-spacing: 0.04em; display: flex; align-items: center; gap: 10px; font-size: 15px; }
+    .pill {
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(223,169,106,0.4);
+    }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 10px 18px; border-radius: 8px; font-weight: 700; font-size: 13.5px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--ink);
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .btn-primary { background: var(--accent); color: #18130e; border-color: var(--accent); }
+    .hero { text-align: center; padding: 56px 0 36px; }
+    .hero h1 {
+      font-size: clamp(30px, 5vw, 52px); line-height: 1.12; margin: 16px auto 14px;
+      max-width: 820px; letter-spacing: -0.03em;
+    }
+    .hero p { max-width: 650px; margin: 0 auto 26px; color: var(--ink-dim); font-size: 16px; }
+    .hero-ctas { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+
+    /* Interactive 5-Theme Pixel Studio Showcase */
+    .showcase {
+      margin: 30px auto 52px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.45);
+    }
+    .showcase-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 10px; margin-bottom: 12px;
+    }
+    .theme-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .t-tab {
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-dim);
+      padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .t-tab.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+    .stage-img {
+      width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block;
+      border-radius: 9px; border: 1px solid var(--border); image-rendering: pixelated;
+    }
+
+    .section { padding: 42px 0; border-top: 1px solid var(--border); }
+    .section h2 { font-size: 26px; margin: 0 0 8px; text-align: center; }
+    .section-sub { text-align: center; color: var(--ink-dim); margin: 0 0 28px; font-size: 14.5px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card.featured { border-color: var(--accent); background: linear-gradient(180deg, rgba(223,169,106,0.1), var(--surface)); }
+    .price { font-size: 28px; font-weight: 800; font-family: ui-monospace, monospace; }
+    .card ul { margin: 4px 0 12px; padding-left: 18px; color: var(--ink-dim); font-size: 13px; flex: 1; }
+    .card li { margin: 4px 0; }
+    footer { padding: 28px 0 42px; text-align: center; color: var(--ink-dim); font-size: 12.5px; border-top: 1px solid var(--border); }
+    @media (max-width: 820px) {
+      .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <div class="logo">
+        <span>🦊 FOX AI OFFICE</span>
+        <span class="pill">5 PIXEL STUDIOS</span>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center">
+        <a href="#features" style="font-size:13px;color:var(--ink-dim)">Features</a>
+        <a href="#pricing" style="font-size:13px;color:var(--ink-dim)">Pricing</a>
+        <a class="btn btn-primary" href="/">Launch Studio →</a>
+      </div>
+    </nav>
+
+    <section class="hero">
+      <span class="pill">OPENCLAW · HERMES · ANTIGRAVITY · ZERO-SETUP CLOUD</span>
+      <h1>Turn raw <code style="color:var(--accent)">SKILL.md</code> files &amp; multi-agent workflows into a cozy pixel AI Office.</h1>
+      <p>Stop managing 5 agents inside cold black terminals. Drop in any community skill to auto-wrap it into a pixel form app, watch live workflows flow, and run instantly with Credits or BYOK.</p>
+      <div class="hero-ctas">
+        <a class="btn btn-primary" href="/">Start Free (50 Credits Included) →</a>
+        <a class="btn" href="#pricing">View Credit Packs ($9+)</a>
+      </div>
+    </section>
+
+    <section class="showcase">
+      <div class="showcase-bar">
+        <strong style="font-size:13px">✦ Interactive 5-Theme Pixel Studio Preview</strong>
+        <div class="theme-tabs">
+          <button class="t-tab active" onclick="pickTheme('obsidian-studio', this)">1. Cozy Obsidian</button>
+          <button class="t-tab" onclick="pickTheme('cyber-bunker', this)">2. Cyber Bunker</button>
+          <button class="t-tab" onclick="pickTheme('sunlit-atelier', this)">3. Sunlit Atelier</button>
+          <button class="t-tab" onclick="pickTheme('retro-guild', this)">4. JRPG Guild</button>
+          <button class="t-tab" onclick="pickTheme('gameboy-lab', this)">5. Phosphor Lab</button>
+        </div>
+      </div>
+      <img id="stage" class="stage-img" src="/assets/themes/obsidian-studio.jpg" alt="Fox AI Office Pixel Studio" />
+    </section>
+
+    <section id="features" class="section">
+      <h2>Built for Indie Hackers, Creators &amp; Multi-Agent Ops</h2>
+      <p class="section-sub">One calm pixel workspace unifying every model, gateway, and community SKILL.md.</p>
+      <div class="grid-3">
+        <div class="card">
+          <strong style="font-size:15px">🧩 Instant Skill UI Wrapper</strong>
+          <p style="margin:0;color:var(--ink-dim);font-size:13px">Paste any GitHub <code>SKILL.md</code> URL or raw Markdown. Fox AI Office auto-extracts steps and wraps it into a clean graphical form app — export &amp; share as 1-click JSON.</p>
+        </div>
+        <div class="card">
+          <strong style="font-size:15px">◈ Multi-Engine Pixel Flows</strong>
+          <p style="margin:0;color:var(--ink-dim);font-size:13px">Chain <strong>Fox Cloud (OpenRouter)</strong>, <strong>OpenClaw / MyClaw</strong>, <strong>Hermes Gateway</strong>, and <strong>Antigravity</strong> in a readable visual pipeline with supervisor reject loops.</p>
+        </div>
+        <div class="card">
+          <strong style="font-size:15px">⚡ Zero API Key Headache</strong>
+          <p style="margin:0;color:var(--ink-dim);font-size:13px">Start immediately with 50 free Credits and smart Fast/Pro model routing + daily safety caps — or flip on BYOK anytime for 0-credit local/own-key execution.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="pricing" class="section">
+      <h2>Simple Credits Pricing. Zero Token Math.</h2>
+      <p class="section-sub">2 Credits for Fast tasks · 5 Credits for Flagship Pro tasks · Daily safety cap included.</p>
+      <div class="grid-4">
+        <div class="card">
+          <strong>Free Starter</strong>
+          <div class="price">$0</div>
+          <ul>
+            <li>50 Free Credits included</li>
+            <li>2 Pixel Studio themes</li>
+            <li>Unlimited BYOK local runs</li>
+          </ul>
+          <a class="btn" href="/">Start Free</a>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>Starter Pack</strong><span class="pill">POPULAR</span>
+          </div>
+          <div class="price">$9</div>
+          <ul>
+            <li>500 Credits (never expire)</li>
+            <li>Unlocks all 5 Pixel Studios</li>
+            <li>Custom Skill UI exports</li>
+          </ul>
+          <a class="btn btn-primary" href="/">Get Starter Pack</a>
+        </div>
+        <div class="card featured">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>Pro Studio</strong><span class="pill">BEST VALUE</span>
+          </div>
+          <div class="price">$19<span style="font-size:13px;color:var(--ink-dim)">/mo</span></div>
+          <ul>
+            <li>1,500 Credits every month</li>
+            <li>All 5+ dynamic studios &amp; SFX</li>
+            <li>Cron automations &amp; Webhooks</li>
+          </ul>
+          <a class="btn btn-primary" href="/">Upgrade to Pro</a>
+        </div>
+        <div class="card">
+          <strong>Power Top-Up</strong>
+          <div class="price">$49</div>
+          <ul>
+            <li>5,000 Credits bulk pack</li>
+            <li>Priority flagship routing</li>
+            <li>Heavy multi-agent pipelines</li>
+          </ul>
+          <a class="btn" href="/">Buy Power Pack</a>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      Fox AI Office · Built with MCP Apps &amp; OpenRouter · <a href="/" style="color:var(--accent)">Open Live Workspace →</a>
+    </footer>
+  </div>
+  <script>
+    function pickTheme(id, el) {
+      document.getElementById('stage').src = '/assets/themes/' + id + '.jpg';
+      document.querySelectorAll('.t-tab').forEach(b => b.classList.remove('active'));
+      el.classList.add('active');
+    }
+  </script>
+</body>
+</html>

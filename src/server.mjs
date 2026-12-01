@@ -310,8 +310,10 @@ function defaultWorkflows() {
 function defaultState() {
   const ts = nowIso();
   return {
-    version: 4,
+    version: 5,
     lang: process.env.DEFAULT_LANG || "en",
+    persona: "all",
+    onboardingDone: false,
     theme: "obsidian-studio",
     billing: defaultBilling(),
     gateway: defaultGateway(),
@@ -795,6 +797,8 @@ async function buildSnapshot(extra = {}) {
       serverEntry: path.join(PLUGIN_ROOT, "src", "server.mjs"),
       userSkillsDir: USER_SKILLS_DIR,
       lang: state.lang || "en",
+      persona: state.persona || "all",
+      onboardingDone: Boolean(state.onboardingDone),
       theme: state.theme || "obsidian-studio",
       liveApiConnected: conversations.connected,
       liveApiReason: conversations.reason,
@@ -1450,7 +1454,7 @@ registerAppTool(
     description: "Install a third-party SKILL.md from GitHub/raw URL, local file path, or pasted Markdown into ~/.gemini/config/skills/<slug>/SKILL.md",
     inputSchema: {
       slug: z.string().min(2).max(60).optional(),
-      sourceType: z.enum(["url", "markdown", "local"]),
+      sourceType: z.enum(["url", "markdown", "local", "json_bundle"]),
       url: z.string().optional(),
       markdown: z.string().optional(),
       localPath: z.string().optional(),
@@ -1462,7 +1466,15 @@ registerAppTool(
   },
   async (args) => {
     let rawContent = "";
-    if (args.sourceType === "url") {
+    let bundleWrapper = null;
+    let bundleSlug = args.slug;
+    if (args.sourceType === "json_bundle") {
+      const parsedBundle = JSON.parse((args.markdown || "").trim());
+      if (!parsedBundle?.skillMd) throw new Error("Invalid fox-skill-ui JSON bundle (missing skillMd)");
+      rawContent = String(parsedBundle.skillMd);
+      bundleWrapper = parsedBundle.uiWrapper || null;
+      bundleSlug = bundleSlug || parsedBundle.slug;
+    } else if (args.sourceType === "url") {
       if (!args.url?.trim()) throw new Error("请填写 SKILL.md 链接");
       const rawUrl = toRawSkillUrl(args.url);
       const res = await fetch(rawUrl, {
@@ -1485,8 +1497,8 @@ registerAppTool(
       throw new Error("SKILL.md 内容为空或格式无效");
     }
 
-    const parsed = parseSkillMarkdown(rawContent, args.slug || "custom-skill");
-    const cleanSlug = (args.slug || parsed.name || "custom-skill")
+    const parsed = parseSkillMarkdown(rawContent, bundleSlug || "custom-skill");
+    const cleanSlug = (bundleSlug || parsed.name || "custom-skill")
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, "-")
       .replace(/^-+|-+$/g, "")
@@ -1505,10 +1517,11 @@ registerAppTool(
     await fs.writeFile(targetFile, finalMd, "utf-8");
 
     const skillId = `user:${cleanSlug}`;
-    if (args.displayName || args.icon || args.category) {
+    if (bundleWrapper || args.displayName || args.icon || args.category) {
       await mutateState((state) => {
         if (!state.skillWrappers) state.skillWrappers = {};
         state.skillWrappers[skillId] = {
+          ...(bundleWrapper || {}),
           ...(state.skillWrappers[skillId] || {}),
           ...(args.displayName ? { displayName: args.displayName.trim() } : {}),
           ...(args.icon ? { icon: args.icon.trim() } : {}),
@@ -2251,6 +2264,52 @@ registerAppTool(
       },
     });
     return { content: [{ type: "text", text: "schedule_created" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_set_persona",
+  {
+    description: "Set workspace persona focus preset and dismiss first-run onboarding",
+    inputSchema: {
+      persona: z.enum(["all", "builder", "creator"]),
+      onboardingDone: z.boolean().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async ({ persona, onboardingDone }) => {
+    await mutateState((state) => {
+      state.persona = persona;
+      state.onboardingDone = onboardingDone !== undefined ? onboardingDone : true;
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: `persona_${persona}` }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_export_skill_bundle",
+  {
+    description: "Export a skill's SKILL.md plus its custom pixel UI wrapper as a portable JSON share bundle",
+    inputSchema: { skillId: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ skillId }) => {
+    const state = await loadState();
+    const skills = await discoverAllSkills(state);
+    const sk = skills.find((s) => s.id === skillId);
+    if (!sk) throw new Error("Skill not found");
+    const rawMd = await fs.readFile(sk.filePath, "utf-8");
+    const bundle = {
+      format: "fox-skill-ui/v1",
+      slug: sk.slug,
+      skillMd: rawMd,
+      uiWrapper: sk.ui,
+    };
+    const snapshot = await buildSnapshot({ exportedBundle: bundle });
+    return { content: [{ type: "text", text: "exported" }], structuredContent: snapshot };
   }
 );
 

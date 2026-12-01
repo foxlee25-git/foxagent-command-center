@@ -81,6 +81,30 @@ const webServer = http.createServer(async (req, res) => {
       return;
     }
 
+    // Serve the Overseas Pixel Landing Page (/landing)
+    if (req.method === "GET" && url.pathname === "/landing") {
+      const landingHtml = await fs.readFile(path.join(ROOT, "src", "ui", "landing.html"), "utf-8");
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(landingHtml);
+      return;
+    }
+
+    // Serve Pixel Studio Diorama theme images for the Landing Page
+    if (req.method === "GET" && url.pathname.startsWith("/assets/themes/")) {
+      const fileName = path.basename(url.pathname).replace(/[^a-z0-9.-]/gi, "");
+      const imgPath = path.join(ROOT, "assets", "themes", fileName);
+      const buf = await fs.readFile(imgPath);
+      res.writeHead(200, {
+        "Content-Type": fileName.endsWith(".png") ? "image/png" : "image/jpeg",
+        "Cache-Control": "public, max-age=86400",
+      });
+      res.end(buf);
+      return;
+    }
+
     // Unified RPC endpoint matching MCP App callServerTool({ name, arguments })
     if (req.method === "POST" && url.pathname === "/api/tool") {
       const raw = await readBody(req);
