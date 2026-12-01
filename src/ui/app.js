@@ -407,6 +407,8 @@ const ui = {
   showAddIntel: false,
   showAddSource: false,
   showAddSchedule: false,
+  showAddEngine: false,
+  detectedClawPath: "",
 };
 
 function tr(en, zh) {
@@ -999,11 +1001,16 @@ function renderOfficeView(snap) {
         </div>
         <div class="row">
           <select id="inp-composer-engine" class="select" style="width:auto;padding:4px 8px;font-size:11.5px">
-            <option value="hosted_cloud" ${ui.composerEngine === "hosted_cloud" ? "selected" : ""}>☁️ Fox Cloud (${ui.composerModel === "pro" ? "5" : ui.composerModel === "flash_lite" ? "1" : "2"} Cr)</option>
-            <option value="antigravity" ${ui.composerEngine === "antigravity" ? "selected" : ""}>⚡ Antigravity</option>
-            <option value="openclaw" ${ui.composerEngine === "openclaw" ? "selected" : ""}>🦞 MyClaw / OpenClaw</option>
-            <option value="hermes" ${ui.composerEngine === "hermes" ? "selected" : ""}>🪽 Hermes Gateway</option>
-            <option value="webhook" ${ui.composerEngine === "webhook" ? "selected" : ""}>🔗 Webhook</option>
+            ${(snap.engines || [])
+              .map((e) => {
+                const ei = ENGINE_ICONS[e.kind] || ENGINE_ICONS.antigravity;
+                const costHint =
+                  e.kind === "hosted_cloud"
+                    ? ` (${ui.composerModel === "pro" ? "5" : ui.composerModel === "flash_lite" ? "1" : "2"} Cr)`
+                    : "";
+                return `<option value="${esc(e.id)}" ${ui.composerEngine === e.id ? "selected" : ""}>${ei.icon} ${esc(e.name.slice(0, 22))}${costHint}</option>`;
+              })
+              .join("")}
           </select>
           <select id="inp-composer-model" class="select" style="width:auto;padding:4px 8px;font-size:11.5px">
             <option value="flash" ${ui.composerModel === "flash" ? "selected" : ""}>Flash · 2 Cr</option>
@@ -1125,7 +1132,15 @@ function renderSkillsTab(snap) {
 
   const sel = getSelectedSkill(snap);
   const scopeLabel = (sc) =>
-    sc === "user" ? "自装" : sc === "plugin" ? "插件" : "内置";
+    sc === "user"
+      ? "自装"
+      : sc === "claw"
+      ? "🦞 Claw"
+      : sc === "hermes"
+      ? "🪽 Hermes"
+      : sc === "plugin"
+      ? "插件"
+      : "内置";
 
   return `
     <div class="stack">
@@ -1204,6 +1219,8 @@ function renderSkillsTab(snap) {
           <div class="row" style="justify-content:space-between">
             <div class="pill-group">
               <button class="pill ${ui.skillScopeFilter === "all" ? "active" : ""}" data-skill-scope="all">全部 (${allSkills.length})</button>
+              <button class="pill ${ui.skillScopeFilter === "claw" ? "active" : ""}" data-skill-scope="claw">🦞 Claw (${allSkills.filter((s) => s.scope === "claw").length})</button>
+              <button class="pill ${ui.skillScopeFilter === "hermes" ? "active" : ""}" data-skill-scope="hermes">🪽 Hermes (${allSkills.filter((s) => s.scope === "hermes").length})</button>
               <button class="pill ${ui.skillScopeFilter === "user" ? "active" : ""}" data-skill-scope="user">自装 (${allSkills.filter((s) => s.scope === "user").length})</button>
               <button class="pill ${ui.skillScopeFilter === "plugin" ? "active" : ""}" data-skill-scope="plugin">插件 (${allSkills.filter((s) => s.scope === "plugin").length})</button>
               <button class="pill ${ui.skillScopeFilter === "builtin" ? "active" : ""}" data-skill-scope="builtin">内置 (${allSkills.filter((s) => s.scope === "builtin").length})</button>
@@ -1643,14 +1660,46 @@ function renderEnginesTab(snap) {
 
   return `
     <div class="stack">
-      <section class="panel" style="padding:12px 14px">
-        <div class="panel-header" style="margin-bottom:4px">
-          <div class="panel-title"><span class="square-dot"></span><span>多引擎实时网关中心（MyClaw / OpenClaw · Hermes · Antigravity · Webhook）</span></div>
-          <button class="btn btn-xs btn-primary" data-tab="workflow">去编排像素工作流 ↗</button>
+      <section class="panel stack" style="padding:12px 14px">
+        <div class="panel-header" style="margin-bottom:0">
+          <div class="panel-title"><span class="square-dot"></span><span>${tr("Multi-Engine Gateway Hub (MyClaw / OpenClaw · Hermes · Fox Cloud · Webhook)", "多引擎实时网关中心（MyClaw / OpenClaw · Hermes · Fox Cloud · Webhook）")}</span></div>
+          <div class="row">
+            <button class="btn btn-xs btn-warn" data-action="autodetect-gateways" ${ui.busy ? "disabled" : ""}>
+              🔍 ${tr("Auto-Detect Local Claw/Hermes", "一键扫描本机 MyClaw / Hermes")}
+            </button>
+            <button class="btn btn-xs btn-primary" data-action="toggle-add-engine">
+              ${ui.showAddEngine ? tr("Close", "收起") : tr("+ Add Claw / Hermes Node", "+ 添加更多 Claw / Hermes 实例")}
+            </button>
+            <button class="btn btn-xs" data-tab="workflow">${tr("Pixel Flows ↗", "去编排像素工作流 ↗")}</button>
+          </div>
         </div>
         <div style="font-size:12px;color:var(--ink-dim)">
-          支持<strong>双向打通</strong>：① 在此处配置网关后，中控台和像素工作流可直接向 MyClaw / Hermes / 飞书派发任务；② 复制下方 MCP 配置到 MyClaw 或 Hermes，它们干完活也能主动把热点和监工日志写回本像素中控台！
+          支持<strong>双向打通</strong>：① 点「一键扫描」或添加你的 MyClaw / OpenClaw / Hermes 网关（本地或 VPS 均可），立即在 AI Office、Skill 套壳表单与像素工作流里调用；② 在下方一键将本中控台注入 openclaw.json，让 MyClaw 反向点亮像素办公室！
         </div>
+
+        ${
+          ui.showAddEngine
+            ? `<form id="form-add-engine" class="item-card stack" style="gap:8px">
+                <div style="font-size:12px;font-weight:700;color:var(--accent)">+ 新增自定义 MyClaw / OpenClaw / Hermes / Webhook 节点</div>
+                <div class="form-grid">
+                  <input id="new-eng-name" class="input" placeholder="名称（如：我的 MyClaw VPS 节点）" required />
+                  <select id="new-eng-kind" class="select">
+                    <option value="openclaw">🦞 MyClaw / OpenClaw (/hooks/agent)</option>
+                    <option value="hermes">🪽 Hermes / OpenAI 兼容 (/v1/chat/completions)</option>
+                    <option value="webhook">🔗 通用 Webhook / 飞书 / n8n</option>
+                  </select>
+                </div>
+                <div class="form-grid">
+                  <input id="new-eng-url" class="input mono" type="url" placeholder="http://127.0.0.1:18789/hooks/agent" required />
+                  <input id="new-eng-token" class="input mono" type="password" placeholder="Bearer Token / API Key（可选）" />
+                  <input id="new-eng-agent" class="input mono" placeholder="Agent ID / Model（默认 main）" value="main" />
+                </div>
+                <div class="row" style="justify-content:flex-end">
+                  <button type="submit" class="btn btn-primary btn-xs" ${ui.busy ? "disabled" : ""}>添加并启用</button>
+                </div>
+              </form>`
+            : ""
+        }
       </section>
 
       <div class="engine-grid">
@@ -1705,12 +1754,19 @@ function renderEnginesTab(snap) {
                 }
 
                 <div class="row" style="justify-content:flex-end;margin-top:auto">
+                  ${
+                    eng.custom
+                      ? `<button type="button" class="btn btn-xs btn-danger" style="margin-right:auto" data-del-engine="${esc(eng.id)}">移除</button>`
+                      : ""
+                  }
                   <button type="button" class="btn btn-xs" data-test-engine="${esc(eng.id)}" ${ui.busy ? "disabled" : ""}>
                     ⚡ 测试连通性
                   </button>
                   ${
-                    eng.kind !== "antigravity"
+                    eng.kind !== "antigravity" && eng.kind !== "hosted_cloud"
                       ? `<button type="submit" class="btn btn-xs btn-primary" ${ui.busy ? "disabled" : ""}>保存配置</button>`
+                      : eng.kind === "hosted_cloud"
+                      ? `<button type="button" class="btn btn-xs btn-primary" data-action="open-billing">配置 Key / 点数</button>`
                       : ""
                   }
                 </div>
@@ -1726,7 +1782,11 @@ function renderEnginesTab(snap) {
             <div class="panel-title"><span>🦞 MyClaw / OpenClaw 反向接入 (openclaw.json)</span></div>
             <button class="btn btn-xs" data-copy-snippet="openclaw">复制 JSON</button>
           </div>
-          <div id="snippet-openclaw" class="code-box" style="margin:0;max-height:210px">${esc(openclawSnippet)}</div>
+          <form id="form-link-claw" class="row" style="gap:6px">
+            <input id="inp-claw-cfg-path" class="input mono" style="flex:1" value="${esc(ui.detectedClawPath || "~/.myclaw/openclaw.json")}" placeholder="填入你的 myclaw/openclaw 配置文件绝对路径" />
+            <button type="submit" class="btn btn-xs btn-primary" ${ui.busy ? "disabled" : ""}>🔗 一键写入 MCP</button>
+          </form>
+          <div id="snippet-openclaw" class="code-box" style="margin:0;max-height:190px">${esc(openclawSnippet)}</div>
         </div>
 
         <div class="panel stack">
@@ -3114,6 +3174,63 @@ function bindEvents() {
   });
 
   // Engine Hub events
+  document.querySelector('[data-action="autodetect-gateways"]')?.addEventListener("click", async () => {
+    const res = await callTool("app_autodetect_gateways");
+    const ar = res?.autodetectResult;
+    if (ar) {
+      if (ar.clawConfigPath) ui.detectedClawPath = ar.clawConfigPath;
+      const msg = ar.findings?.length
+        ? ar.findings.join("；")
+        : "未检测到默认路径的本地 MyClaw/Hermes，可点「+ 添加实例」直接填写地址。";
+      toast(msg, ar.findings?.length ? "success" : "info");
+      render();
+    }
+  });
+
+  document.querySelector('[data-action="toggle-add-engine"]')?.addEventListener("click", () => {
+    ui.showAddEngine = !ui.showAddEngine;
+    playSfx("click");
+    render();
+  });
+
+  document.getElementById("form-add-engine")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const kind = document.getElementById("new-eng-kind").value;
+    const agentVal = document.getElementById("new-eng-agent").value.trim() || "main";
+    const ok = await callTool("app_add_engine", {
+      name: document.getElementById("new-eng-name").value.trim(),
+      kind,
+      endpoint: document.getElementById("new-eng-url").value.trim(),
+      token: document.getElementById("new-eng-token").value.trim() || undefined,
+      agentId: kind === "hermes" ? undefined : agentVal,
+      model: kind === "hermes" ? agentVal : undefined,
+    });
+    if (ok) {
+      ui.showAddEngine = false;
+      playSfx("theme");
+      toast("新引擎实例已添加，可在 AI Office 与工作流中直接选择！", "success");
+      render();
+    }
+  });
+
+  document.querySelectorAll("[data-del-engine]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await callTool("app_delete_engine", { engineId: btn.getAttribute("data-del-engine") });
+      toast("已移除自定义引擎实例", "info");
+    });
+  });
+
+  document.getElementById("form-link-claw")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const configPath = document.getElementById("inp-claw-cfg-path").value.trim();
+    if (!configPath) return;
+    const res = await callTool("app_link_claw_mcp", { configPath });
+    if (res?.linkedClawPath) {
+      playSfx("theme");
+      toast(`已安全写入 MCP 配置（已备份 .bak）: ${res.linkedClawPath}`, "success");
+    }
+  });
+
   document.querySelectorAll("[data-engine-form]").forEach((form) => {
     form.addEventListener("submit", async (e) => {
       e.preventDefault();

@@ -617,6 +617,20 @@ async function discoverAllSkills(state) {
   const all = [];
   all.push(...(await scanSkillsFromDir(USER_SKILLS_DIR, "user")));
 
+  // Auto-discover skills from MyClaw / OpenClaw / Hermes / Claude Code installations
+  const home = os.homedir();
+  const externalSkillRoots = [
+    { dir: path.join(home, ".myclaw", "skills"), scope: "claw", label: "MyClaw" },
+    { dir: path.join(home, ".myclaw", "workspace", "skills"), scope: "claw", label: "MyClaw" },
+    { dir: path.join(home, ".openclaw", "skills"), scope: "claw", label: "OpenClaw" },
+    { dir: path.join(home, ".openclaw", "workspace", "skills"), scope: "claw", label: "OpenClaw" },
+    { dir: path.join(home, ".hermes", "skills"), scope: "hermes", label: "Hermes" },
+    { dir: path.join(home, ".claude", "skills"), scope: "user", label: "Claude" },
+  ];
+  for (const root of externalSkillRoots) {
+    all.push(...(await scanSkillsFromDir(root.dir, root.scope, root.label)));
+  }
+
   try {
     const plugins = await fs.readdir(USER_PLUGINS_DIR, { withFileTypes: true });
     for (const p of plugins) {
@@ -634,8 +648,18 @@ async function discoverAllSkills(state) {
 
   all.push(...(await scanSkillsFromDir(BUILTIN_SKILLS_DIR, "builtin")));
 
+  // Deduplicate by resolved filePath
+  const seenPaths = new Set();
+  const unique = [];
+  for (const sk of all) {
+    const key = path.resolve(sk.filePath).toLowerCase();
+    if (seenPaths.has(key)) continue;
+    seenPaths.add(key);
+    unique.push(sk);
+  }
+
   const wrappers = state.skillWrappers || {};
-  return all.map((sk) => {
+  return unique.map((sk) => {
     const auto = inferDefaultWrapper(sk);
     const saved = wrappers[sk.id] || {};
     return {
@@ -1643,6 +1667,210 @@ registerAppTool(
 
 registerAppTool(
   server,
+  "app_add_engine",
+  {
+    description: "Add a custom MyClaw / OpenClaw / Hermes / OpenAI-compatible / Webhook engine instance",
+    inputSchema: {
+      name: z.string().min(1),
+      kind: z.enum(["openclaw", "hermes", "webhook"]),
+      endpoint: z.string().min(4),
+      token: z.string().optional(),
+      agentId: z.string().optional(),
+      model: z.string().optional(),
+      note: z.string().optional(),
+    },
+    _meta: APP_ONLY,
+  },
+  async (args) => {
+    const badgeMap = { openclaw: "CLAW", hermes: "HERMES", webhook: "HOOK" };
+    await mutateState((state) => {
+      if (!Array.isArray(state.engines)) state.engines = defaultEngines();
+      state.engines.push({
+        id: uid(args.kind),
+        name: args.name.trim(),
+        kind: args.kind,
+        badge: badgeMap[args.kind] || "AGENT",
+        endpoint: args.endpoint.trim(),
+        token: (args.token || "").trim(),
+        agentId: (args.agentId || "main").trim(),
+        model: (args.model || (args.kind === "hermes" ? "hermes" : "")).trim(),
+        enabled: true,
+        custom: true,
+        lastStatus: "configured",
+        lastLatencyMs: null,
+        lastCheckedAt: null,
+        note: (args.note || `自定义接入的 ${args.kind} 实例`).trim(),
+      });
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "engine_added" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_delete_engine",
+  {
+    description: "Delete a custom added engine instance",
+    inputSchema: { engineId: z.string().min(1) },
+    _meta: APP_ONLY,
+  },
+  async ({ engineId }) => {
+    await mutateState((state) => {
+      state.engines = (state.engines || []).filter((e) => e.id !== engineId || !e.custom);
+    });
+    const snapshot = await buildSnapshot();
+    return { content: [{ type: "text", text: "engine_deleted" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_autodetect_gateways",
+  {
+    description: "Auto-detect local MyClaw / OpenClaw / Hermes config files and probe running local gateway ports",
+    inputSchema: {},
+    _meta: APP_ONLY,
+  },
+  async () => {
+    const home = os.homedir();
+    const findings = [];
+    const clawCandidates = [
+      path.join(home, ".myclaw", "openclaw.json"),
+      path.join(home, ".myclaw", "settings.json"),
+      path.join(home, ".openclaw", "openclaw.json"),
+      path.join(home, ".openclaw", "settings.json"),
+    ];
+
+    let detectedClaw = null;
+    for (const cfgPath of clawCandidates) {
+      try {
+        const raw = await fs.readFile(cfgPath, "utf-8");
+        const parsed = JSON.parse(raw);
+        const port = parsed?.gateway?.port || parsed?.port || 18789;
+        const hookPath = parsed?.hooks?.path || "/hooks";
+        const token = parsed?.hooks?.token || "";
+        const agentId = parsed?.hooks?.allowedAgentIds?.[0] || "main";
+        detectedClaw = {
+          configPath: cfgPath,
+          endpoint: `http://127.0.0.1:${port}${hookPath.replace(/\/+$/, "")}/agent`,
+          token,
+          agentId,
+        };
+        findings.push(`发现本机 Claw 配置: ${cfgPath}`);
+        break;
+      } catch {
+        // continue
+      }
+    }
+
+    let detectedHermes = null;
+    try {
+      const hermesEnv = path.join(home, ".hermes", ".env");
+      const raw = await fs.readFile(hermesEnv, "utf-8");
+      const keyM = raw.match(/^API_SERVER_KEY=(.+)$/m);
+      const portM = raw.match(/^API_SERVER_PORT=(\d+)$/m);
+      detectedHermes = {
+        configPath: hermesEnv,
+        endpoint: `http://127.0.0.1:${portM ? portM[1] : "8642"}/v1/chat/completions`,
+        token: keyM ? keyM[1].trim().replace(/^['"]|['"]$/g, "") : "",
+      };
+      findings.push(`发现本机 Hermes 配置: ${hermesEnv}`);
+    } catch {
+      // ignore
+    }
+
+    // Probe default local ports even if config files weren't in default path
+    const probePort = async (urlStr) => {
+      try {
+        const res = await fetch(urlStr, { method: "GET", signal: AbortSignal.timeout(1800) });
+        return res.status < 500;
+      } catch {
+        return false;
+      }
+    };
+
+    const clawOnline = await probePort(detectedClaw ? new URL(detectedClaw.endpoint).origin : "http://127.0.0.1:18789");
+    const hermesOnline = await probePort(detectedHermes ? `${new URL(detectedHermes.endpoint).origin}/v1/models` : "http://127.0.0.1:8642/v1/models");
+
+    if (clawOnline) findings.push("检测到本机 MyClaw/OpenClaw 端口 (18789) 在线！");
+    if (hermesOnline) findings.push("检测到本机 Hermes Gateway 端口 (8642) 在线！");
+
+    await mutateState((state) => {
+      const claw = (state.engines || []).find((e) => e.id === "openclaw");
+      if (claw) {
+        if (detectedClaw) {
+          claw.endpoint = detectedClaw.endpoint;
+          if (detectedClaw.token) claw.token = detectedClaw.token;
+          if (detectedClaw.agentId) claw.agentId = detectedClaw.agentId;
+        }
+        if (clawOnline) claw.lastStatus = "ready";
+      }
+      const hermes = (state.engines || []).find((e) => e.id === "hermes");
+      if (hermes) {
+        if (detectedHermes) {
+          hermes.endpoint = detectedHermes.endpoint;
+          if (detectedHermes.token) hermes.token = detectedHermes.token;
+        }
+        if (hermesOnline) hermes.lastStatus = "ready";
+      }
+    });
+
+    const snapshot = await buildSnapshot({
+      autodetectResult: {
+        findings,
+        clawOnline,
+        hermesOnline,
+        clawConfigPath: detectedClaw?.configPath || "",
+      },
+    });
+    return { content: [{ type: "text", text: "autodetected" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
+  "app_link_claw_mcp",
+  {
+    description: "Safely inject agent-command-center into a local MyClaw/OpenClaw JSON config file (backs up .bak first)",
+    inputSchema: {
+      configPath: z.string().min(3),
+    },
+    _meta: APP_ONLY,
+  },
+  async ({ configPath }) => {
+    const expanded = configPath.trim().replace(/^~(?=[\\/]|$)/, os.homedir());
+    const resolved = path.resolve(expanded);
+    let cfg = {};
+    try {
+      const existing = await fs.readFile(resolved, "utf-8");
+      await fs.writeFile(`${resolved}.bak`, existing, "utf-8");
+      cfg = JSON.parse(existing);
+    } catch (err) {
+      if (err?.code !== "ENOENT") {
+        throw new Error(`读取配置文件失败: ${err.message}`);
+      }
+      await fs.mkdir(path.dirname(resolved), { recursive: true });
+    }
+
+    if (!cfg.mcpServers || typeof cfg.mcpServers !== "object") {
+      cfg.mcpServers = {};
+    }
+    cfg.mcpServers["agent-command-center"] = {
+      command: "node",
+      args: [path.join(PLUGIN_ROOT, "src", "server.mjs"), `--data-dir=${DATA_DIR}`],
+    };
+    await fs.writeFile(resolved, JSON.stringify(cfg, null, 2), "utf-8");
+
+    const snapshot = await buildSnapshot({
+      linkedClawPath: resolved,
+    });
+    return { content: [{ type: "text", text: "claw_linked" }], structuredContent: snapshot };
+  }
+);
+
+registerAppTool(
+  server,
   "app_save_engine",
   {
     description: "Save external agent engine gateway configuration (MyClaw/OpenClaw, Hermes, Webhook)",
@@ -1910,6 +2138,24 @@ registerAppTool(
         createdAt: nowIso(),
       });
       st.dispatchLog = st.dispatchLog.slice(0, 40);
+      if (execRes.engineKind !== "hosted_cloud" && execRes.engineKind !== "antigravity" && execRes.output) {
+        if (!Array.isArray(st.runs)) st.runs = [];
+        st.runs.unshift({
+          id: uid("run"),
+          title: args.title,
+          role: args.role,
+          engine: engine?.id || execRes.engineKind,
+          model: engine?.name || execRes.engineKind,
+          creditsCharged: 0,
+          costUsd: 0,
+          prompt: args.prompt.slice(0, 400),
+          output: execRes.output,
+          status: execRes.ok ? "ok" : "error",
+          latencyMs: execRes.latencyMs || 0,
+          createdAt: nowIso(),
+        });
+        st.runs = st.runs.slice(0, 40);
+      }
       if (args.taskId) {
         const task = st.tasks.find((t) => t.id === args.taskId);
         if (task) {
