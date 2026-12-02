@@ -860,12 +860,34 @@ function renderLeftRail(snap) {
       </div>
 
       <div class="rail-footer">
+        ${
+          snap.meta?.auth?.enabled
+            ? snap.meta.auth.user
+              ? `<div class="row" style="justify-content:space-between;font-size:11px">
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">👤 ${esc(snap.meta.auth.user.name || snap.meta.auth.user.email)}</span>
+                  <a href="/auth/logout" style="color:var(--accent)">${tr("Sign out", "退出")}</a>
+                </div>`
+              : `<div class="row" style="gap:5px">
+                  <a href="/auth/login?provider=google" class="btn btn-xs btn-primary" style="flex:1;text-decoration:none">Google</a>
+                  <a href="/auth/login?provider=github" class="btn btn-xs" style="flex:1;text-decoration:none">GitHub</a>
+                </div>`
+            : ""
+        }
         <div class="live-indicator">
           <span class="dot ${live ? "dot-live" : "dot-warn"}"></span>
-          <span>${live ? "直连 Antigravity" : "本地中控持久化"}</span>
+          <span>${snap.meta?.publicMode ? tr("Cloud Multi-Tenant", "云端多租户模式") : live ? tr("Antigravity Live", "直连 Antigravity") : tr("Local Studio Mode", "本地持久化模式")}</span>
         </div>
-        <div class="mono">快捷键: 1-5 换肤 · ⌘K 搜索</div>
-        <div class="mono">定时: ${k.schedulesCount || 0} · ${fmtTime(snap.meta?.updatedAt)}</div>
+        <div class="mono">${tr("Keys: 1-5 Themes · ⌘K", "快捷键: 1-5 换肤 · ⌘K")}</div>
+        ${
+          IS_STANDALONE_WEB
+            ? `<div class="row" style="gap:6px;font-size:10.5px">
+                <a href="/landing" style="color:var(--ink-dim)">Landing</a>·
+                <a href="/terms" style="color:var(--ink-dim)">Terms</a>·
+                <a href="/privacy" style="color:var(--ink-dim)">Privacy</a>·
+                <a href="/refund" style="color:var(--ink-dim)">Refund</a>
+              </div>`
+            : `<div class="mono">定时: ${k.schedulesCount || 0} · ${fmtTime(snap.meta?.updatedAt)}</div>`
+        }
       </div>
     </aside>
   `;
@@ -2440,6 +2462,8 @@ function renderBillingModal(snap) {
                 ${
                   p.checkoutUrl
                     ? `<button class="btn btn-primary btn-xs" data-open-url="${esc(p.checkoutUrl)}">${tr("Checkout →", "前往支付 →")}</button>`
+                    : snap.meta?.publicMode
+                    ? `<button class="btn btn-xs" disabled>${tr("Configure Polar Checkout URL", "待配置 Polar 支付链接")}</button>`
                     : `<button class="btn ${p.id === "pro" ? "btn-primary" : ""} btn-xs" data-demo-topup="${esc(p.id)}" ${ui.busy ? "disabled" : ""}>
                         ${tr(`⚡ Sandbox Top-Up (+${p.credits} Cr)`, `⚡ 沙盒测试充值 (+${p.credits} 点)`)}
                       </button>`
@@ -2450,22 +2474,36 @@ function renderBillingModal(snap) {
           </div>
         </div>
 
-        <!-- Unified OpenRouter / Relay Config + BYOK -->
+        <!-- Unified OpenRouter / DeepSeek / OpenAI-Codex / Claude / Gemini Config + BYOK -->
         <form id="form-save-gateway" class="item-card stack" style="gap:8px">
           <div class="row" style="justify-content:space-between">
-            <strong style="font-size:12.5px">☁️ ${tr("Unified Upstream LLM Gateway (OpenRouter / Relay)", "统一上游 Token 网关（OpenRouter / 批发中转商）")}</strong>
+            <strong style="font-size:12.5px">☁️ ${tr("Connect Your Preferred LLM Provider (1-Click Presets)", "一键接入你常用的模型厂商（OpenRouter / DeepSeek / Codex / Claude / Gemini）")}</strong>
             <span class="badge ${g.hasKey ? "badge-success" : "badge-warn"}">
-              ${g.hasKey ? `● ${tr("Live Key Active", "已连接真实 Key")} (${esc(g.keySource)})` : tr("○ Sandbox Mode (No Key)", "○ 沙盒预览（未填 Key）")}
+              ${g.hasKey ? `● ${tr("Encrypted Key Active", "加密 Key 已生效")} (${esc(g.keySource)})` : tr("○ Sandbox Mode (No Key)", "○ 沙盒预览（未填 Key）")}
             </span>
           </div>
+
+          <input type="hidden" id="gw-provider" value="${esc(g.provider || "openrouter")}" />
+          <div class="pill-group">
+            ${(g.presets || [])
+              .filter((pr) => pr.id !== "openai_compatible")
+              .map(
+                (pr) => `
+              <button type="button" class="pill ${(g.provider || "openrouter") === pr.id ? "active" : ""}" data-gw-preset="${esc(pr.id)}">
+                ${esc(pr.label)} <span style="opacity:0.7;font-size:10px">${esc(pr.badge)}</span>
+              </button>`
+              )
+              .join("")}
+          </div>
+
           <div class="form-grid">
             <div>
               <label class="field-label">Gateway Base URL</label>
               <input id="gw-url" class="input mono" value="${esc(g.baseUrl || "https://openrouter.ai/api/v1")}" />
             </div>
             <div>
-              <label class="field-label">API Key ${g.hasKey ? "(saved)" : "(sk-or-v1-...)"}</label>
-              <input id="gw-key" class="input mono" type="password" value="${esc(g.apiKey || "")}" placeholder="sk-or-v1-..." />
+              <label class="field-label">API Key ${g.hasKey ? "(AES-256-GCM encrypted)" : ""}</label>
+              <input id="gw-key" class="input mono" type="password" value="${esc(g.apiKey || "")}" placeholder="sk-or-v1-... / sk-ant-... / sk-..." />
             </div>
           </div>
           <div class="form-grid">
@@ -2782,17 +2820,36 @@ function bindEvents() {
     });
   });
 
+  document.querySelectorAll("[data-gw-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = btn.getAttribute("data-gw-preset");
+      const pr = (ui.snapshot?.gateway?.presets || []).find((x) => x.id === pid);
+      if (!pr) return;
+      document.getElementById("gw-provider").value = pr.id;
+      document.getElementById("gw-url").value = pr.baseUrl;
+      document.getElementById("gw-fast").value = pr.fastModel;
+      document.getElementById("gw-pro").value = pr.proModel;
+      const keyInp = document.getElementById("gw-key");
+      if (keyInp && pr.keyHint) keyInp.placeholder = pr.keyHint;
+      document.querySelectorAll("[data-gw-preset]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      playSfx("click");
+      toast(tr(`Preset loaded: ${pr.label} (${pr.proModel})`, `已填入 ${pr.label} 预设，粘贴 Key 保存即可使用`), "info");
+    });
+  });
+
   document.getElementById("form-save-gateway")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const provider = document.getElementById("gw-provider")?.value || "openrouter";
     const baseUrl = document.getElementById("gw-url").value.trim();
     const apiKey = document.getElementById("gw-key").value.trim();
     const fastModel = document.getElementById("gw-fast").value.trim();
     const proModel = document.getElementById("gw-pro").value.trim();
     const dailyCapCredits = Number(document.getElementById("gw-cap").value) || 200;
     const byokEnabled = Boolean(document.getElementById("gw-byok").checked);
-    await callTool("app_save_gateway", { baseUrl, apiKey, fastModel, proModel });
+    await callTool("app_save_gateway", { provider, baseUrl, apiKey, fastModel, proModel });
     const ok = await callTool("app_update_billing_prefs", { dailyCapCredits, byokEnabled });
-    if (ok) toast(tr("Gateway & billing settings saved", "网关与限额配置已保存"), "success");
+    if (ok) toast(tr("Encrypted gateway & billing settings saved", "加密网关与限额配置已保存"), "success");
   });
 
   document.querySelector('[data-action="clear-runs"]')?.addEventListener("click", async () => {

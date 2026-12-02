@@ -2,14 +2,25 @@ import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { toolRegistry, applyBillingTopup, HTML_PATH } from "./server.mjs";
+import {
+  toolRegistry,
+  applyBillingTopup,
+  runWithUserContext,
+  HTML_PATH,
+} from "./server.mjs";
 import { verifyWebhookSignature } from "./billing-gateway.mjs";
+import {
+  isPublicWebMode,
+  getSupabaseConfig,
+  verifySupabaseToken,
+  getOAuthAuthorizeUrl,
+  assertToolAllowedInMode,
+} from "./auth-store.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, "..");
 
-// Lightweight .env loader (no external dotenv needed)
 async function loadEnvFile() {
   try {
     const raw = await fs.readFile(path.join(ROOT, ".env"), "utf-8");
@@ -45,6 +56,17 @@ function readBody(req) {
   });
 }
 
+function parseCookies(req) {
+  const out = {};
+  const header = req.headers.cookie || "";
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    out[part.slice(0, eq).trim()] = decodeURIComponent(part.slice(eq + 1).trim());
+  }
+  return out;
+}
+
 function sendJson(res, status, data) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -53,9 +75,41 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+function renderLegalPage(title, updated, sections) {
+  const contact = process.env.SUPPORT_EMAIL || "support@foxstudio.ai";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} — Fox AI Office</title>
+  <style>
+    body { margin:0; background:#121316; color:#f4f1ec; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; line-height:1.7; }
+    .wrap { max-width:780px; margin:0 auto; padding:36px 20px 64px; }
+    a { color:#dfa96a; text-decoration:none; }
+    h1 { font-size:28px; margin:14px 0 4px; }
+    h2 { font-size:17px; margin:24px 0 8px; color:#dfa96a; }
+    p, li { color:#b2b5c0; font-size:14.5px; }
+    .meta { font-size:12.5px; color:#777b88; margin-bottom:24px; }
+    .box { background:#1a1c22; border:1px solid #2a2c35; border-radius:10px; padding:22px 24px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div><a href="/landing">← Back to Fox AI Office</a></div>
+    <h1>${title}</h1>
+    <div class="meta">Last updated: ${updated} · Contact: <a href="mailto:${contact}">${contact}</a></div>
+    <div class="box">
+      ${sections.map((s) => `<h2>${s.h}</h2><p>${s.p}</p>`).join("")}
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 await loadEnvFile();
 const PORT = Number(process.env.PORT || 3789);
-const HOST = process.env.HOST || "127.0.0.1";
+const HOST = process.env.HOST || (isPublicWebMode() ? "0.0.0.0" : "127.0.0.1");
 
 const webServer = http.createServer(async (req, res) => {
   try {
@@ -66,11 +120,93 @@ const webServer = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         service: "fox-ai-office-web",
+        publicMode: isPublicWebMode(),
+        authEnabled: getSupabaseConfig().enabled,
         tools: toolRegistry.size,
       });
     }
 
-    // Serve the self-contained single-file Pixel AI Office UI
+    // Legal Compliance Pages (Required by Polar.sh / Lemon Squeezy / Stripe)
+    if (req.method === "GET" && url.pathname === "/terms") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(
+        renderLegalPage("Terms of Service", "2026-12-01", [
+          { h: "1. Service Scope", p: "Fox AI Office provides a pixel-art multi-agent workspace, Skill UI wrapper, and optional hosted AI inference credits routed through third-party LLM providers." },
+          { h: "2. Credits & Fair Use", p: "Credits are consumed per AI execution (Lite: 1 Cr, Flash: 2 Cr, Pro: 5 Cr). Failed upstream LLM requests do not deduct credits. One-time credit packs never expire while your account remains active." },
+          { h: "3. BYOK & External Gateways", p: "When using Bring-Your-Own-Key (BYOK) or connecting external gateways (OpenClaw, EasyClaw, Hermes), you are responsible for complying with the respective provider's terms." },
+          { h: "4. Acceptable Use", p: "Automated abuse, scraping protected platforms in violation of law, or attempting to circumvent credit limits may result in account suspension." },
+        ])
+      );
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/privacy") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(
+        renderLegalPage("Privacy Policy", "2026-12-01", [
+          { h: "1. Data We Collect", p: "We collect only your authentication profile (email & OAuth ID when signed in), workspace preferences, saved skill wrappers, and credit ledger entries needed to operate your workspace." },
+          { h: "2. API Key Security", p: "Any BYOK API key you provide is encrypted at rest using AES-256-GCM and is never returned in plaintext to the browser or shared with other users." },
+          { h: "3. Upstream Model Processing", p: "Prompts sent through Fox Cloud Relay are forwarded to the configured LLM provider (such as OpenRouter, Anthropic, OpenAI, DeepSeek, or Google) solely to fulfill your request." },
+          { h: "4. Deletion", p: "You may request full deletion of your account and stored workspace state at any time by emailing our support address above." },
+        ])
+      );
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/refund") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(
+        renderLegalPage("Refund Policy", "2026-12-01", [
+          { h: "1. 7-Day Satisfaction Guarantee", p: "If you purchased a Starter Pack, Pro Studio subscription, or Power Top-Up and have used fewer than 10% of the granted Credits within 7 days of purchase, email us with your order ID for a full refund." },
+          { h: "2. Subscriptions", p: "Pro Studio monthly subscriptions can be cancelled anytime via your Polar.sh / Lemon Squeezy customer portal. Unused credits remain available until the end of your billing period." },
+          { h: "3. Processing Time", p: "Approved refunds are issued back to your original payment method within 5–10 business days via our Merchant of Record." },
+        ])
+      );
+      return;
+    }
+
+    // Supabase OAuth Routes (Google / GitHub)
+    if (req.method === "GET" && url.pathname === "/auth/login") {
+      const provider = url.searchParams.get("provider") || "google";
+      const publicOrigin = process.env.APP_PUBLIC_URL || `${url.protocol}//${req.headers.host}`;
+      const authUrl = getOAuthAuthorizeUrl(provider, `${publicOrigin.replace(/\/+$/, "")}/auth/callback`);
+      if (!authUrl) {
+        res.writeHead(302, { Location: "/" });
+        res.end();
+        return;
+      }
+      res.writeHead(302, { Location: authUrl });
+      res.end();
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/auth/callback") {
+      // Supabase returns #access_token=... in fragment; store cookie and redirect cleanly to /
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><html><body style="background:#121316;color:#f4f1ec;font-family:sans-serif;padding:40px;text-align:center">
+        <p>Signing you into Fox AI Office…</p>
+        <script>
+          const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+          const token = hash.get('access_token');
+          if (token) {
+            document.cookie = 'fox_sb_token=' + encodeURIComponent(token) + '; Path=/; Max-Age=604800; SameSite=Lax';
+          }
+          location.replace('/');
+        </script>
+      </body></html>`);
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/auth/logout") {
+      res.writeHead(302, {
+        "Set-Cookie": "fox_sb_token=; Path=/; Max-Age=0; SameSite=Lax",
+        Location: "/landing",
+      });
+      res.end();
+      return;
+    }
+
+    // Main Pixel AI Office UI
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
       const html = await fs.readFile(HTML_PATH, "utf-8");
       res.writeHead(200, {
@@ -81,7 +217,7 @@ const webServer = http.createServer(async (req, res) => {
       return;
     }
 
-    // Serve the Overseas Pixel Landing Page (/landing)
+    // Overseas Pixel Landing Page
     if (req.method === "GET" && url.pathname === "/landing") {
       const landingHtml = await fs.readFile(path.join(ROOT, "src", "ui", "landing.html"), "utf-8");
       res.writeHead(200, {
@@ -92,7 +228,7 @@ const webServer = http.createServer(async (req, res) => {
       return;
     }
 
-    // Serve Pixel Studio Diorama theme images for the Landing Page
+    // Static pixel studio diorama images for /landing
     if (req.method === "GET" && url.pathname.startsWith("/assets/themes/")) {
       const fileName = path.basename(url.pathname).replace(/[^a-z0-9.-]/gi, "");
       const imgPath = path.join(ROOT, "assets", "themes", fileName);
@@ -105,7 +241,7 @@ const webServer = http.createServer(async (req, res) => {
       return;
     }
 
-    // Unified RPC endpoint matching MCP App callServerTool({ name, arguments })
+    // Unified RPC endpoint (with public-mode guard + per-user tenant isolation)
     if (req.method === "POST" && url.pathname === "/api/tool") {
       const raw = await readBody(req);
       const { name, arguments: args = {} } = JSON.parse(raw || "{}");
@@ -113,11 +249,35 @@ const webServer = http.createServer(async (req, res) => {
       if (!entry) {
         return sendJson(res, 404, { isError: true, content: [{ type: "text", text: `Unknown tool: ${name}` }] });
       }
-      const result = await entry.cb(args);
+
+      // Enforce public Web SaaS security boundary
+      try {
+        assertToolAllowedInMode(name, args);
+      } catch (guardErr) {
+        return sendJson(res, 403, { isError: true, content: [{ type: "text", text: guardErr.message }] });
+      }
+
+      // Verify Supabase JWT if auth is enabled
+      let user = null;
+      const supa = getSupabaseConfig();
+      if (supa.enabled) {
+        const cookies = parseCookies(req);
+        const bearer = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+        const token = bearer || cookies.fox_sb_token || "";
+        user = await verifySupabaseToken(token);
+        if (!user && name !== "app_refresh_state" && name !== "open_command_center" && name !== "app_set_lang") {
+          return sendJson(res, 401, {
+            isError: true,
+            content: [{ type: "text", text: "Please sign in with Google or GitHub to run agents and save your workspace." }],
+          });
+        }
+      }
+
+      const result = await runWithUserContext(user, () => entry.cb(args));
       return sendJson(res, 200, result);
     }
 
-    // Overseas Billing Webhook (Polar.sh / Lemon Squeezy)
+    // Overseas Billing Webhook (Polar.sh / Lemon Squeezy) with strict order_id idempotency
     if (req.method === "POST" && url.pathname === "/api/webhooks/billing") {
       const raw = await readBody(req);
       const sig = req.headers["x-signature"] || req.headers["webhook-signature"] || "";
@@ -126,8 +286,15 @@ const webServer = http.createServer(async (req, res) => {
         return sendJson(res, 401, { ok: false, error: "Invalid webhook signature" });
       }
       const payload = JSON.parse(raw || "{}");
-      // Map Polar.sh / Lemon Squeezy payload -> planId / credits
       const meta = payload?.data?.metadata || payload?.meta?.custom_data || payload?.metadata || {};
+      const orderId = String(
+        payload?.data?.id ||
+          payload?.data?.order_id ||
+          payload?.id ||
+          meta.orderId ||
+          ""
+      ).trim();
+      const targetUserId = meta.userId || meta.user_id || null;
       const productName = String(
         payload?.data?.product?.name ||
           payload?.data?.attributes?.first_order_item?.product_name ||
@@ -142,12 +309,22 @@ const webServer = http.createServer(async (req, res) => {
         else planId = "starter";
       }
 
-      const snapshot = await applyBillingTopup({
+      const targetUser = targetUserId ? { id: String(targetUserId) } : null;
+      const snapshot = await runWithUserContext(targetUser, () =>
+        applyBillingTopup({
+          planId,
+          orderId: orderId || undefined,
+          credits: meta.credits ? Number(meta.credits) : undefined,
+          label: `Billing Webhook (${planId.toUpperCase()})`,
+        })
+      );
+      return sendJson(res, 200, {
+        ok: true,
+        duplicate: Boolean(snapshot.topupDuplicate),
+        orderId: orderId || null,
         planId,
-        credits: meta.credits ? Number(meta.credits) : undefined,
-        label: `Billing Webhook (${planId.toUpperCase()})`,
+        credits: snapshot.billing.credits,
       });
-      return sendJson(res, 200, { ok: true, planId, credits: snapshot.billing.credits });
     }
 
     sendJson(res, 404, { error: "Not found" });
@@ -160,8 +337,10 @@ const webServer = http.createServer(async (req, res) => {
 });
 
 webServer.listen(PORT, HOST, () => {
-  console.log(`[Fox AI Office Web SaaS] Listening on http://${HOST}:${PORT}`);
+  console.log(`[Fox AI Office Web SaaS] Listening on http://${HOST}:${PORT} (publicMode=${isPublicWebMode()})`);
   console.log(`  UI:       http://${HOST}:${PORT}/`);
+  console.log(`  Landing:  http://${HOST}:${PORT}/landing`);
+  console.log(`  Legal:    /terms · /privacy · /refund`);
   console.log(`  Health:   http://${HOST}:${PORT}/healthz`);
   console.log(`  Webhook:  POST http://${HOST}:${PORT}/api/webhooks/billing`);
 });

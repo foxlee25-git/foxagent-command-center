@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   DEFAULT_DEDUP_RULES,
   DEFAULT_SCORING_RULES,
@@ -26,6 +27,8 @@ import {
 import {
   CREDIT_PLANS,
   TIER_CREDIT_COST,
+  PROVIDER_PRESETS,
+  encryptSecret,
   defaultBilling,
   defaultGateway,
   getPublicPlans,
@@ -33,6 +36,18 @@ import {
   ensureDailyCounter,
   runHostedCompletion,
 } from "./billing-gateway.mjs";
+import {
+  isPublicWebMode,
+  getSupabaseConfig,
+} from "./auth-store.mjs";
+
+const userContextStorage = new AsyncLocalStorage();
+export function runWithUserContext(user, fn) {
+  return userContextStorage.run(user || null, fn);
+}
+function getCurrentUser() {
+  return userContextStorage.getStore() || null;
+}
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -376,9 +391,19 @@ function defaultState() {
 
 let writeQueue = Promise.resolve();
 
+function getActiveStateFile() {
+  const user = getCurrentUser();
+  if (user?.id) {
+    const safeId = String(user.id).replace(/[^a-zA-Z0-9_-]/g, "");
+    if (safeId) return path.join(DATA_DIR, "users", safeId, "state.json");
+  }
+  return STATE_FILE;
+}
+
 async function loadState() {
+  const file = getActiveStateFile();
   try {
-    const raw = await fs.readFile(STATE_FILE, "utf-8");
+    const raw = await fs.readFile(file, "utf-8");
     const parsed = JSON.parse(raw);
     const def = defaultState();
     const engines = Array.isArray(parsed.engines) && parsed.engines.length ? parsed.engines : def.engines;
@@ -410,11 +435,12 @@ async function loadState() {
 }
 
 async function saveState(state) {
+  const file = getActiveStateFile();
   writeQueue = writeQueue.then(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    const tmp = `${STATE_FILE}.tmp`;
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp`;
     await fs.writeFile(tmp, JSON.stringify(state, null, 2), "utf-8");
-    await fs.rename(tmp, STATE_FILE);
+    await fs.rename(tmp, file);
   });
   return writeQueue;
 }
@@ -904,21 +930,29 @@ async function buildSnapshot(extra = {}) {
 
   const billing = state.billing || defaultBilling();
   ensureDailyCounter(billing);
+  const currentUser = getCurrentUser();
+  const supaCfg = getSupabaseConfig();
+  const publicMode = isPublicWebMode();
 
   return {
     meta: {
       updatedAt: nowIso(),
-      dataDir: DATA_DIR,
-      pluginRoot: PLUGIN_ROOT,
-      serverEntry: path.join(PLUGIN_ROOT, "src", "server.mjs"),
-      userSkillsDir: USER_SKILLS_DIR,
+      dataDir: publicMode ? "" : DATA_DIR,
+      pluginRoot: publicMode ? "" : PLUGIN_ROOT,
+      serverEntry: publicMode ? "" : path.join(PLUGIN_ROOT, "src", "server.mjs"),
+      userSkillsDir: publicMode ? "" : USER_SKILLS_DIR,
+      publicMode,
+      auth: {
+        enabled: supaCfg.enabled,
+        user: currentUser,
+      },
       lang: state.lang || "en",
       persona: state.persona || "all",
       onboardingDone: Boolean(state.onboardingDone),
       theme: state.theme || "obsidian-studio",
-      liveApiConnected: conversations.connected,
+      liveApiConnected: publicMode ? false : conversations.connected,
       liveApiReason: conversations.reason,
-      easyclaw,
+      easyclaw: publicMode ? { installed: false, online: false, agents: [] } : easyclaw,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai",
     },
     kpis: {
@@ -990,13 +1024,23 @@ server.registerTool = (name, config, cb) => {
   return _origRegisterTool(name, config, cb);
 };
 
-export async function applyBillingTopup({ planId, credits, amountUsd, label }) {
+export async function applyBillingTopup({ planId, credits, amountUsd, label, orderId }) {
   const plan = CREDIT_PLANS.find((p) => p.id === planId);
   const addCredits = Number(credits || plan?.credits || 500);
   const nextPlan = plan?.id === "pro" ? "pro" : plan?.id === "starter" ? "starter" : undefined;
 
+  let duplicate = false;
   await mutateState((state) => {
     if (!state.billing) state.billing = defaultBilling();
+    if (!Array.isArray(state.billing.processedOrderIds)) state.billing.processedOrderIds = [];
+    if (orderId && state.billing.processedOrderIds.includes(orderId)) {
+      duplicate = true;
+      return;
+    }
+    if (orderId) {
+      state.billing.processedOrderIds.unshift(orderId);
+      state.billing.processedOrderIds = state.billing.processedOrderIds.slice(0, 200);
+    }
     state.billing.credits = (state.billing.credits || 0) + addCredits;
     if (nextPlan && state.billing.plan !== "pro") {
       state.billing.plan = nextPlan;
@@ -1004,6 +1048,7 @@ export async function applyBillingTopup({ planId, credits, amountUsd, label }) {
     if (!Array.isArray(state.billing.transactions)) state.billing.transactions = [];
     state.billing.transactions.unshift({
       id: uid("tx"),
+      orderId: orderId || undefined,
       type: "topup",
       creditsDelta: addCredits,
       costUsd: amountUsd ?? plan?.priceUsd ?? 0,
@@ -1013,7 +1058,7 @@ export async function applyBillingTopup({ planId, credits, amountUsd, label }) {
     });
     state.billing.transactions = state.billing.transactions.slice(0, 60);
   });
-  return buildSnapshot();
+  return buildSnapshot({ topupDuplicate: duplicate });
 }
 
 // UI Resource
@@ -2772,9 +2817,11 @@ registerAppTool(
   server,
   "app_save_gateway",
   {
-    description: "Configure unified hosted LLM relay (OpenRouter or OpenAI-compatible gateway)",
+    description: "Configure unified hosted LLM relay (OpenRouter, DeepSeek, OpenAI/Codex, Anthropic Claude, Google Gemini, or Custom Relay)",
     inputSchema: {
-      provider: z.enum(["openrouter", "openai_compatible"]).optional(),
+      provider: z
+        .enum(["openrouter", "deepseek", "openai", "anthropic", "gemini", "openai_compatible"])
+        .optional(),
       baseUrl: z.string().optional(),
       apiKey: z.string().optional(),
       fastModel: z.string().optional(),
@@ -2789,7 +2836,7 @@ registerAppTool(
       if (args.provider) state.gateway.provider = args.provider;
       if (args.baseUrl !== undefined) state.gateway.baseUrl = args.baseUrl.trim();
       if (args.apiKey !== undefined && args.apiKey !== "••••••••") {
-        state.gateway.apiKey = args.apiKey.trim();
+        state.gateway.apiKey = args.apiKey.trim() ? encryptSecret(args.apiKey.trim()) : "";
       }
       if (args.fastModel) state.gateway.fastModel = args.fastModel.trim();
       if (args.proModel) state.gateway.proModel = args.proModel.trim();
