@@ -76,7 +76,7 @@ function sendJson(res, status, data) {
 }
 
 function renderLegalPage(title, updated, sections) {
-  const contact = process.env.SUPPORT_EMAIL || "support@foxstudio.ai";
+  const contact = process.env.SUPPORT_EMAIL || "support@foxlee.me";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -171,7 +171,7 @@ const webServer = http.createServer(async (req, res) => {
       const publicOrigin = process.env.APP_PUBLIC_URL || `${url.protocol}//${req.headers.host}`;
       const authUrl = getOAuthAuthorizeUrl(provider, `${publicOrigin.replace(/\/+$/, "")}/auth/callback`);
       if (!authUrl) {
-        res.writeHead(302, { Location: "/" });
+        res.writeHead(302, { Location: "/app" });
         res.end();
         return;
       }
@@ -181,7 +181,7 @@ const webServer = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/auth/callback") {
-      // Supabase returns #access_token=... in fragment; store cookie and redirect cleanly to /
+      // Supabase returns #access_token=... in fragment; store cookie and redirect cleanly to /app
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(`<!doctype html><html><body style="background:#121316;color:#f4f1ec;font-family:sans-serif;padding:40px;text-align:center">
         <p>Signing you into Fox AI Office…</p>
@@ -191,7 +191,7 @@ const webServer = http.createServer(async (req, res) => {
           if (token) {
             document.cookie = 'fox_sb_token=' + encodeURIComponent(token) + '; Path=/; Max-Age=604800; SameSite=Lax';
           }
-          location.replace('/');
+          location.replace('/app');
         </script>
       </body></html>`);
       return;
@@ -206,8 +206,25 @@ const webServer = http.createServer(async (req, res) => {
       return;
     }
 
-    // Main Pixel AI Office UI
-    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+    // robots.txt for SEO
+    if (req.method === "GET" && url.pathname === "/robots.txt") {
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\n");
+      return;
+    }
+
+    // Main Pixel AI Office UI (supports ROOT_PAGE=landing so "/" can show marketing landing & "/app" shows studio)
+    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/app")) {
+      const serveLanding = (url.pathname === "/" || url.pathname === "/index.html") && process.env.ROOT_PAGE === "landing";
+      if (serveLanding) {
+        const landingHtml = await fs.readFile(path.join(ROOT, "src", "ui", "landing.html"), "utf-8");
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(landingHtml);
+        return;
+      }
       const html = await fs.readFile(HTML_PATH, "utf-8");
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",

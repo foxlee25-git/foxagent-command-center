@@ -218,7 +218,7 @@ export function defaultGateway() {
     fastModel: process.env.HOSTED_FAST_MODEL || "google/gemini-2.5-flash",
     proModel: process.env.HOSTED_PRO_MODEL || "anthropic/claude-sonnet-4",
     liteModel: process.env.HOSTED_LITE_MODEL || "google/gemini-2.5-flash-lite",
-    siteUrl: process.env.APP_PUBLIC_URL || "https://foxstudio.ai",
+    siteUrl: process.env.APP_PUBLIC_URL || "https://foxlee.me",
     appName: "Fox AI Office",
   };
 }
@@ -314,7 +314,7 @@ async function callSingleUpstream({ provider, baseUrl, apiKey, model, systemProm
     Authorization: `Bearer ${apiKey}`,
   };
   if (provider === "openrouter" || cleanBase.includes("openrouter.ai")) {
-    headers["HTTP-Referer"] = siteUrl || "https://foxstudio.ai";
+    headers["HTTP-Referer"] = siteUrl || "https://foxlee.me";
     headers["X-Title"] = appName || "Fox AI Office";
   }
 
