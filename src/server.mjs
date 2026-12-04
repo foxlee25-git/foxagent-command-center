@@ -84,7 +84,10 @@ const HOME_DIR = safeHomeDir();
 const DATA_DIR = parseDataDir();
 const STATE_FILE = path.join(DATA_DIR, "state.json");
 const SIDECARS_DIR = path.join(HOME_DIR, ".gemini", "config", "sidecars");
-const USER_SKILLS_DIR = path.join(HOME_DIR, ".gemini", "config", "skills");
+const USER_SKILLS_DIR =
+  process.env.VERCEL || process.env.APP_MODE === "web_public"
+    ? path.join(DATA_DIR, "skills")
+    : path.join(HOME_DIR, ".gemini", "config", "skills");
 const USER_PLUGINS_DIR = path.join(HOME_DIR, ".gemini", "config", "plugins");
 const BUILTIN_SKILLS_DIR = path.join(HOME_DIR, ".gemini", "antigravity", "builtin", "skills");
 const EASYCLAW_DIR = path.join(HOME_DIR, ".easyclaw");
@@ -694,55 +697,76 @@ async function scanSkillsFromDir(baseDir, scope, pluginName = "") {
 
 async function discoverAllSkills(state) {
   const all = [];
+  // Load state-persisted skills first (works identically on Vercel serverless + Supabase)
+  const installedMap = state?.installedSkills || {};
+  for (const [slug, entry] of Object.entries(installedMap)) {
+    if (!entry?.markdown) continue;
+    const parsed = parseSkillMarkdown(entry.markdown, slug);
+    all.push({
+      id: `user:${slug}`,
+      slug,
+      scope: "user",
+      pluginName: "",
+      filePath: path.join(USER_SKILLS_DIR, slug, "SKILL.md"),
+      name: parsed.name,
+      description: parsed.description,
+      headings: parsed.headings,
+      snippet: parsed.snippet,
+    });
+  }
+
   all.push(...(await scanSkillsFromDir(USER_SKILLS_DIR, "user")));
+  all.push(...(await scanSkillsFromDir(path.join(PLUGIN_ROOT, "skills"), "plugin", "agent-command-center")));
 
-  // Auto-discover skills from EasyClaw / MyClaw / OpenClaw / Hermes / Claude Code installations
-  const home = os.homedir();
-  const externalSkillRoots = [
-    { dir: path.join(EASYCLAW_DIR, "skills"), scope: "claw", label: "EasyClaw" },
-    { dir: path.join(EASYCLAW_DIR, "bundled-skills"), scope: "claw", label: "EasyClaw" },
-    { dir: path.join(EASYCLAW_DIR, "workspace", "skills"), scope: "claw", label: "EasyClaw" },
-    { dir: path.join(home, ".myclaw", "skills"), scope: "claw", label: "MyClaw" },
-    { dir: path.join(home, ".myclaw", "workspace", "skills"), scope: "claw", label: "MyClaw" },
-    { dir: path.join(home, ".openclaw", "skills"), scope: "claw", label: "OpenClaw" },
-    { dir: path.join(home, ".openclaw", "workspace", "skills"), scope: "claw", label: "OpenClaw" },
-    { dir: path.join(home, ".hermes", "skills"), scope: "hermes", label: "Hermes" },
-    { dir: path.join(home, ".claude", "skills"), scope: "user", label: "Claude" },
-  ];
-  try {
-    const ecEntries = await fs.readdir(EASYCLAW_DIR, { withFileTypes: true });
-    for (const ent of ecEntries) {
-      if (ent.isDirectory() && ent.name.startsWith("workspace-")) {
-        externalSkillRoots.push({
-          dir: path.join(EASYCLAW_DIR, ent.name, "skills"),
-          scope: "claw",
-          label: `EasyClaw/${ent.name.replace(/^workspace-/, "")}`,
-        });
+  // In public Web SaaS mode, never scan host OS directories (EasyClaw / MyClaw / OpenClaw / local plugins)
+  if (!isPublicWebMode()) {
+    const home = HOME_DIR;
+    const externalSkillRoots = [
+      { dir: path.join(EASYCLAW_DIR, "skills"), scope: "claw", label: "EasyClaw" },
+      { dir: path.join(EASYCLAW_DIR, "bundled-skills"), scope: "claw", label: "EasyClaw" },
+      { dir: path.join(EASYCLAW_DIR, "workspace", "skills"), scope: "claw", label: "EasyClaw" },
+      { dir: path.join(home, ".myclaw", "skills"), scope: "claw", label: "MyClaw" },
+      { dir: path.join(home, ".myclaw", "workspace", "skills"), scope: "claw", label: "MyClaw" },
+      { dir: path.join(home, ".openclaw", "skills"), scope: "claw", label: "OpenClaw" },
+      { dir: path.join(home, ".openclaw", "workspace", "skills"), scope: "claw", label: "OpenClaw" },
+      { dir: path.join(home, ".hermes", "skills"), scope: "hermes", label: "Hermes" },
+      { dir: path.join(home, ".claude", "skills"), scope: "user", label: "Claude" },
+    ];
+    try {
+      const ecEntries = await fs.readdir(EASYCLAW_DIR, { withFileTypes: true });
+      for (const ent of ecEntries) {
+        if (ent.isDirectory() && ent.name.startsWith("workspace-")) {
+          externalSkillRoots.push({
+            dir: path.join(EASYCLAW_DIR, ent.name, "skills"),
+            scope: "claw",
+            label: `EasyClaw/${ent.name.replace(/^workspace-/, "")}`,
+          });
+        }
       }
+    } catch {
+      // EasyClaw dir may not exist
     }
-  } catch {
-    // EasyClaw dir may not exist
-  }
-  for (const root of externalSkillRoots) {
-    all.push(...(await scanSkillsFromDir(root.dir, root.scope, root.label)));
-  }
-
-  try {
-    const plugins = await fs.readdir(USER_PLUGINS_DIR, { withFileTypes: true });
-    for (const p of plugins) {
-      if (!p.isDirectory()) continue;
-      const pSkills = await scanSkillsFromDir(
-        path.join(USER_PLUGINS_DIR, p.name, "skills"),
-        "plugin",
-        p.name
-      );
-      all.push(...pSkills);
+    for (const root of externalSkillRoots) {
+      all.push(...(await scanSkillsFromDir(root.dir, root.scope, root.label)));
     }
-  } catch {
-    // ignore
-  }
 
-  all.push(...(await scanSkillsFromDir(BUILTIN_SKILLS_DIR, "builtin")));
+    try {
+      const plugins = await fs.readdir(USER_PLUGINS_DIR, { withFileTypes: true });
+      for (const p of plugins) {
+        if (!p.isDirectory()) continue;
+        const pSkills = await scanSkillsFromDir(
+          path.join(USER_PLUGINS_DIR, p.name, "skills"),
+          "plugin",
+          p.name
+        );
+        all.push(...pSkills);
+      }
+    } catch {
+      // ignore
+    }
+
+    all.push(...(await scanSkillsFromDir(BUILTIN_SKILLS_DIR, "builtin")));
+  }
 
   // Deduplicate by resolved filePath
   const seenPaths = new Set();
@@ -1834,13 +1858,19 @@ registerAppTool(
     }
 
     const targetDir = path.join(USER_SKILLS_DIR, cleanSlug);
-    await fs.mkdir(targetDir, { recursive: true });
     const targetFile = path.join(targetDir, "SKILL.md");
-    await fs.writeFile(targetFile, finalMd, "utf-8");
+    try {
+      await fs.mkdir(targetDir, { recursive: true });
+      await fs.writeFile(targetFile, finalMd, "utf-8");
+    } catch {
+      // On read-only serverless FS, skill is persisted in state.installedSkills below
+    }
 
     const skillId = `user:${cleanSlug}`;
-    if (bundleWrapper || args.displayName || args.icon || args.category) {
-      await mutateState((state) => {
+    await mutateState((state) => {
+      if (!state.installedSkills) state.installedSkills = {};
+      state.installedSkills[cleanSlug] = { slug: cleanSlug, markdown: finalMd, updatedAt: nowIso() };
+      if (bundleWrapper || args.displayName || args.icon || args.category) {
         if (!state.skillWrappers) state.skillWrappers = {};
         state.skillWrappers[skillId] = {
           ...(bundleWrapper || {}),
@@ -1849,8 +1879,8 @@ registerAppTool(
           ...(args.icon ? { icon: args.icon.trim() } : {}),
           ...(args.category ? { category: args.category.trim() } : {}),
         };
-      });
-    }
+      }
+    });
 
     const snapshot = await buildSnapshot({
       installedSkill: { id: skillId, slug: cleanSlug, filePath: targetFile },
@@ -1916,9 +1946,10 @@ registerAppTool(
     if (!targetDir.startsWith(parentResolved + path.sep)) {
       throw new Error("非法目录路径");
     }
-    await fs.rm(targetDir, { recursive: true, force: true });
+    await fs.rm(targetDir, { recursive: true, force: true }).catch(() => {});
     await mutateState((state) => {
       if (state.skillWrappers) delete state.skillWrappers[`user:${clean}`];
+      if (state.installedSkills) delete state.installedSkills[clean];
     });
     const snapshot = await buildSnapshot();
     return { content: [{ type: "text", text: "skill_deleted" }], structuredContent: snapshot };
@@ -2861,7 +2892,7 @@ registerAppTool(
     const skills = await discoverAllSkills(state);
     const sk = skills.find((s) => s.id === skillId);
     if (!sk) throw new Error("Skill not found");
-    const rawMd = await fs.readFile(sk.filePath, "utf-8");
+    const rawMd = state.installedSkills?.[sk.slug]?.markdown || (await fs.readFile(sk.filePath, "utf-8"));
     const bundle = {
       format: "fox-skill-ui/v1",
       slug: sk.slug,
