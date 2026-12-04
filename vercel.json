@@ -5,7 +5,7 @@
   "functions": {
     "api/index.mjs": {
       "maxDuration": 60,
-      "includeFiles": "{dist/app.html,src/ui/landing.html,assets/themes/**,skills/**}"
+      "includeFiles": "{src/**,dist/app.html,assets/themes/**,skills/**}"
     }
   },
   "rewrites": [
