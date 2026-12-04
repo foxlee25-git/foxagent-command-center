@@ -154,12 +154,20 @@ function injectAnalyticsSnippet(html) {
   return html.replace("</head>", `  ${tags.join("\n  ")}\n</head>`);
 }
 
-await loadEnvFile();
+let envLoaded = false;
+async function ensureEnvLoaded() {
+  if (envLoaded) return;
+  envLoaded = true;
+  if (process.env.VERCEL === "1") return;
+  await loadEnvFile();
+}
+
 const PORT = Number(process.env.PORT || 3789);
 const HOST = process.env.HOST || (isPublicWebMode() ? "0.0.0.0" : "127.0.0.1");
 
 export async function handleWebRequest(req, res) {
   try {
+    await ensureEnvLoaded();
     const proto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim();
     const url = new URL(req.url || "/", `${proto}://${req.headers.host || "localhost"}`);
 
@@ -424,13 +432,15 @@ const isDirectEntry =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
 
 if (isDirectEntry) {
-  const webServer = http.createServer(handleWebRequest);
-  webServer.listen(PORT, HOST, () => {
-    console.log(`[Fox AI Office Web SaaS] Listening on http://${HOST}:${PORT} (publicMode=${isPublicWebMode()})`);
-    console.log(`  UI:       http://${HOST}:${PORT}/`);
-    console.log(`  Landing:  http://${HOST}:${PORT}/landing`);
-    console.log(`  Legal:    /terms · /privacy · /refund`);
-    console.log(`  Health:   http://${HOST}:${PORT}/healthz`);
-    console.log(`  Webhook:  POST http://${HOST}:${PORT}/api/webhooks/billing`);
+  ensureEnvLoaded().then(() => {
+    const webServer = http.createServer(handleWebRequest);
+    webServer.listen(PORT, HOST, () => {
+      console.log(`[Fox AI Office Web SaaS] Listening on http://${HOST}:${PORT} (publicMode=${isPublicWebMode()})`);
+      console.log(`  UI:       http://${HOST}:${PORT}/`);
+      console.log(`  Landing:  http://${HOST}:${PORT}/landing`);
+      console.log(`  Legal:    /terms · /privacy · /refund`);
+      console.log(`  Health:   http://${HOST}:${PORT}/healthz`);
+      console.log(`  Webhook:  POST http://${HOST}:${PORT}/api/webhooks/billing`);
+    });
   });
 }

@@ -71,13 +71,22 @@ function parseDataDir() {
   return path.join(PLUGIN_ROOT, "data");
 }
 
+function safeHomeDir() {
+  try {
+    return os.homedir() || os.tmpdir();
+  } catch {
+    return os.tmpdir();
+  }
+}
+
+const HOME_DIR = safeHomeDir();
 const DATA_DIR = parseDataDir();
 const STATE_FILE = path.join(DATA_DIR, "state.json");
-const SIDECARS_DIR = path.join(os.homedir(), ".gemini", "config", "sidecars");
-const USER_SKILLS_DIR = path.join(os.homedir(), ".gemini", "config", "skills");
-const USER_PLUGINS_DIR = path.join(os.homedir(), ".gemini", "config", "plugins");
-const BUILTIN_SKILLS_DIR = path.join(os.homedir(), ".gemini", "antigravity", "builtin", "skills");
-const EASYCLAW_DIR = path.join(os.homedir(), ".easyclaw");
+const SIDECARS_DIR = path.join(HOME_DIR, ".gemini", "config", "sidecars");
+const USER_SKILLS_DIR = path.join(HOME_DIR, ".gemini", "config", "skills");
+const USER_PLUGINS_DIR = path.join(HOME_DIR, ".gemini", "config", "plugins");
+const BUILTIN_SKILLS_DIR = path.join(HOME_DIR, ".gemini", "antigravity", "builtin", "skills");
+const EASYCLAW_DIR = path.join(HOME_DIR, ".easyclaw");
 
 function uid(prefix = "id") {
   return `${prefix}_${crypto.randomBytes(4).toString("hex")}`;
