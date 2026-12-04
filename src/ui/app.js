@@ -359,6 +359,90 @@ description: 把任意长文、新闻热点或产品卖点一键改写为高点�
 ## 3. 输出结构化正文与标签
 按「黄金开头 → 分点干货 → 互动结尾」输出正文，并附带 8 个高热精准 Hashtag。`,
   },
+  {
+    slug: "cold-email-outreach",
+    displayName: "Cold Email Outreach Sequence",
+    icon: "📧",
+    category: "Growth & Sales",
+    markdown: `---
+name: cold-email-outreach
+description: Craft a 3-step B2B cold email sequence with personalized opening lines, 3 high-open subject variants, and a zero-friction CTA.
+---
+
+# Cold Email Outreach Writer
+
+## 1. ICP Pain & Trigger Research
+Identify the prospect's urgent workflow bottleneck and measurable ROI hook.
+
+## 2. Draft 3 Subject Lines + Email 1 (Under 90 Words)
+Write a concise, non-salesy first touch with a single low-friction question CTA.
+
+## 3. 2 Follow-Up Touches (Day 3 & Day 7)
+Provide a value-add bump email and a polite breakup email that boosts reply rate.`,
+  },
+  {
+    slug: "seo-blog-outline",
+    displayName: "SEO Blog & Outline Builder",
+    icon: "📝",
+    category: "SEO & Content",
+    markdown: `---
+name: seo-blog-outline
+description: Build a search-intent matched SEO article blueprint with keyword clusters, H1/H2/H3 outline, meta tags, and FAQ schema ideas.
+---
+
+# SEO Blog & Outline Builder
+
+## 1. Search Intent & Keyword Cluster
+Map primary keyword, 6 long-tail semantic keywords, and reader intent stage.
+
+## 2. Structured H1 / H2 / H3 Blueprint
+Create a scannable outline with word-count targets, proof points, and internal link hooks.
+
+## 3. Meta Title, Description & FAQ Block
+Output click-worthy meta title (<60 chars), meta description (<155 chars), and 4 high-intent FAQs.`,
+  },
+  {
+    slug: "landing-page-critic",
+    displayName: "Landing Page Copy Critic",
+    icon: "🎯",
+    category: "Conversion & UX",
+    markdown: `---
+name: landing-page-critic
+description: Roast and rewrite any SaaS landing page Hero, value prop, pricing table, and CTA to eliminate friction and lift signup conversion.
+---
+
+# Landing Page Copy Critic
+
+## 1. 5-Second Above-the-Fold Clarity Audit
+Score the headline, subheadline, and primary CTA on clarity, specificity, and urgency.
+
+## 2. Top 5 Conversion Friction Points
+Identify vague jargon, missing social proof, and pricing objection gaps.
+
+## 3. Drop-In Rewritten Hero & Pricing Copy
+Provide ready-to-paste improved headline, subhead, 3 benefit bullets, and CTA button text.`,
+  },
+  {
+    slug: "api-sql-debugger",
+    displayName: "API & SQL Performance Debugger",
+    icon: "🔧",
+    category: "Dev & Backend",
+    markdown: `---
+name: api-sql-debugger
+description: Diagnose API stack traces, slow SQL queries, or HTTP/CORS errors with root-cause analysis, patched code, and index recommendations.
+---
+
+# API & SQL Debugger
+
+## 1. Root Cause Diagnosis
+Pinpoint the exact failure point, bottleneck, or misconfiguration from the error/query input.
+
+## 2. Drop-In Patched Query or Handler
+Provide a clean corrected version with safe parameterization and edge-case guards.
+
+## 3. Performance & Guardrail Checklist
+Recommend composite indexes, timeouts, retries, or monitoring assertions to prevent regressions.`,
+  },
 ];
 
 const SCENES = window.__THEME_SCENES__ || {};
@@ -388,7 +472,7 @@ const ui = {
   skillSearch: "",
   selectedSkillId: "",
   showInstallSkill: false,
-  installMode: "url", // url | markdown | local | presets
+  installMode: IS_STANDALONE_WEB ? "presets" : "url", // url | markdown | local | presets
   editingWrapper: false,
   wrapperDraft: null,
   skillRunEngine: IS_STANDALONE_WEB ? "hosted_cloud" : "antigravity",
@@ -548,6 +632,19 @@ function isThemeUnlocked(themeId) {
   return plan !== "free";
 }
 
+let _trackedFirstRun = false;
+function trackFunnel(event, props = {}) {
+  if (!IS_STANDALONE_WEB) return;
+  try {
+    fetch("/api/analytics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event, props }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+}
+
 async function switchStudioTheme(themeId) {
   const meta = getThemeMeta(themeId);
   if (ui.proPreviewTimer) {
@@ -558,6 +655,7 @@ async function switchStudioTheme(themeId) {
   if (!isThemeUnlocked(themeId)) {
     const prevSaved = ui.snapshot?.meta?.theme || "obsidian-studio";
     ui.proPreviewTheme = themeId;
+    trackFunnel("pro_theme_preview", { theme: themeId });
     applyStudioTheme(themeId);
     playSfx("theme");
     render();
@@ -633,6 +731,10 @@ async function callTool(name, args = {}, silent = false) {
 
 async function dispatchAgent({ title, role, engineId, model, prompt, tags = [], taskId }) {
   playSfx("dispatch");
+  if (!_trackedFirstRun) {
+    _trackedFirstRun = true;
+    trackFunnel("first_skill_run", { engineId: engineId || "hosted_cloud", role: role || "" });
+  }
   const data = await callTool("app_dispatch_agent", {
     title,
     role,
@@ -1185,7 +1287,7 @@ function renderSkillsTab(snap) {
           ui.showInstallSkill
             ? `<div class="item-card stack" style="gap:10px">
                 <div class="pill-group">
-                  <button class="pill ${ui.installMode === "presets" ? "active" : ""}" data-install-mode="presets">✨ ${tr("Featured Pack (6)", "精选模板 (6)")}</button>
+                  <button class="pill ${ui.installMode === "presets" ? "active" : ""}" data-install-mode="presets">✨ ${tr("Featured Pack (10)", "精选模板 (10)")}</button>
                   <button class="pill ${ui.installMode === "url" ? "active" : ""}" data-install-mode="url">🔗 GitHub / URL</button>
                   <button class="pill ${ui.installMode === "markdown" ? "active" : ""}" data-install-mode="markdown">📝 SKILL.md</button>
                   <button class="pill ${ui.installMode === "json_bundle" ? "active" : ""}" data-install-mode="json_bundle">📦 ${tr("Share JSON", "导入分享包")}</button>
@@ -2461,7 +2563,7 @@ function renderBillingModal(snap) {
                 </ul>
                 ${
                   p.checkoutUrl
-                    ? `<button class="btn btn-primary btn-xs" data-open-url="${esc(p.checkoutUrl)}">${tr("Checkout →", "前往支付 →")}</button>`
+                    ? `<button class="btn btn-primary btn-xs" data-open-url="${esc(p.checkoutUrl)}" data-checkout-plan="${esc(p.id)}">${tr("Checkout →", "前往支付 →")}</button>`
                     : snap.meta?.publicMode
                     ? `<button class="btn btn-xs" disabled>${tr("Configure Polar Checkout URL", "待配置 Polar 支付链接")}</button>`
                     : `<button class="btn ${p.id === "pro" ? "btn-primary" : ""} btn-xs" data-demo-topup="${esc(p.id)}" ${ui.busy ? "disabled" : ""}>
@@ -3649,7 +3751,11 @@ function bindEvents() {
   });
 
   document.querySelectorAll("[data-open-url]").forEach((btn) => {
-    btn.addEventListener("click", () => openExternalUrl(btn.getAttribute("data-open-url")));
+    btn.addEventListener("click", () => {
+      const planId = btn.getAttribute("data-checkout-plan");
+      if (planId) trackFunnel("checkout_click", { planId });
+      openExternalUrl(btn.getAttribute("data-open-url"));
+    });
   });
 
   document.querySelector('[data-action="toggle-add-source"]')?.addEventListener("click", () => {

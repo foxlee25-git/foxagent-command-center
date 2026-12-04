@@ -39,6 +39,10 @@ import {
 import {
   isPublicWebMode,
   getSupabaseConfig,
+  hasSupabaseAdmin,
+  loadUserStateFromSupabase,
+  saveUserStateToSupabase,
+  topupCreditsInSupabase,
 } from "./auth-store.mjs";
 
 const userContextStorage = new AsyncLocalStorage();
@@ -402,33 +406,42 @@ function getActiveStateFile() {
   return STATE_FILE;
 }
 
+function hydrateState(parsed) {
+  const def = defaultState();
+  const engines = Array.isArray(parsed.engines) && parsed.engines.length ? parsed.engines : def.engines;
+  if (!engines.some((e) => e.id === "hosted_cloud")) {
+    engines.unshift(def.engines[0]);
+  }
+  if (!engines.some((e) => e.id === "easyclaw")) {
+    const ecDefault = def.engines.find((e) => e.id === "easyclaw");
+    if (ecDefault) engines.splice(1, 0, ecDefault);
+  }
+  return {
+    ...def,
+    ...parsed,
+    lang: parsed.lang || def.lang,
+    billing: { ...def.billing, ...(parsed.billing || {}) },
+    gateway: { ...def.gateway, ...(parsed.gateway || {}) },
+    runs: Array.isArray(parsed.runs) ? parsed.runs : [],
+    engines,
+    workflows: Array.isArray(parsed.workflows) && parsed.workflows.length ? parsed.workflows : def.workflows,
+    sources: reconcileSources(parsed.sources),
+    dedupRules: { ...DEFAULT_DEDUP_RULES, ...(parsed.dedupRules || {}) },
+    lastPipelineRun: parsed.lastPipelineRun || null,
+  };
+}
+
 async function loadState() {
+  const user = getCurrentUser();
+  if (user?.id && hasSupabaseAdmin()) {
+    const remote = await loadUserStateFromSupabase(user);
+    if (remote) return hydrateState(remote);
+  }
   const file = getActiveStateFile();
   try {
     const raw = await fs.readFile(file, "utf-8");
     const parsed = JSON.parse(raw);
-    const def = defaultState();
-    const engines = Array.isArray(parsed.engines) && parsed.engines.length ? parsed.engines : def.engines;
-    if (!engines.some((e) => e.id === "hosted_cloud")) {
-      engines.unshift(def.engines[0]);
-    }
-    if (!engines.some((e) => e.id === "easyclaw")) {
-      const ecDefault = def.engines.find((e) => e.id === "easyclaw");
-      if (ecDefault) engines.splice(1, 0, ecDefault);
-    }
-    return {
-      ...def,
-      ...parsed,
-      lang: parsed.lang || def.lang,
-      billing: { ...def.billing, ...(parsed.billing || {}) },
-      gateway: { ...def.gateway, ...(parsed.gateway || {}) },
-      runs: Array.isArray(parsed.runs) ? parsed.runs : [],
-      engines,
-      workflows: Array.isArray(parsed.workflows) && parsed.workflows.length ? parsed.workflows : def.workflows,
-      sources: reconcileSources(parsed.sources),
-      dedupRules: { ...DEFAULT_DEDUP_RULES, ...(parsed.dedupRules || {}) },
-      lastPipelineRun: parsed.lastPipelineRun || null,
-    };
+    return hydrateState(parsed);
   } catch {
     const initial = defaultState();
     await saveState(initial);
@@ -437,12 +450,20 @@ async function loadState() {
 }
 
 async function saveState(state) {
+  const user = getCurrentUser();
+  if (user?.id && hasSupabaseAdmin()) {
+    await saveUserStateToSupabase(user, state);
+  }
   const file = getActiveStateFile();
   writeQueue = writeQueue.then(async () => {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(state, null, 2), "utf-8");
-    await fs.rename(tmp, file);
+    try {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      const tmp = `${file}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(state, null, 2), "utf-8");
+      await fs.rename(tmp, file);
+    } catch {
+      // On ephemeral read-only hosts when Supabase already persisted, ignore local cache write error
+    }
   });
   return writeQueue;
 }
@@ -1030,20 +1051,38 @@ export async function applyBillingTopup({ planId, credits, amountUsd, label, ord
   const plan = CREDIT_PLANS.find((p) => p.id === planId);
   const addCredits = Number(credits || plan?.credits || 500);
   const nextPlan = plan?.id === "pro" ? "pro" : plan?.id === "starter" ? "starter" : undefined;
+  const user = getCurrentUser();
 
   let duplicate = false;
+  let remoteNewCredits = null;
+  if (user?.id && orderId && hasSupabaseAdmin()) {
+    const rpcRes = await topupCreditsInSupabase({
+      userId: user.id,
+      orderId,
+      credits: addCredits,
+      amountUsd: amountUsd ?? plan?.priceUsd ?? 0,
+      plan: nextPlan || "starter",
+      label: label || `Top-up: ${plan?.nameEn || planId || "Credits"} (+${addCredits} Credits)`,
+    });
+    if (rpcRes) {
+      if (!rpcRes.applied) duplicate = true;
+      remoteNewCredits = rpcRes.newCredits;
+    }
+  }
+
   await mutateState((state) => {
     if (!state.billing) state.billing = defaultBilling();
     if (!Array.isArray(state.billing.processedOrderIds)) state.billing.processedOrderIds = [];
-    if (orderId && state.billing.processedOrderIds.includes(orderId)) {
+    if (duplicate || (orderId && state.billing.processedOrderIds.includes(orderId))) {
       duplicate = true;
+      if (remoteNewCredits !== null) state.billing.credits = remoteNewCredits;
       return;
     }
     if (orderId) {
       state.billing.processedOrderIds.unshift(orderId);
       state.billing.processedOrderIds = state.billing.processedOrderIds.slice(0, 200);
     }
-    state.billing.credits = (state.billing.credits || 0) + addCredits;
+    state.billing.credits = remoteNewCredits !== null ? remoteNewCredits : (state.billing.credits || 0) + addCredits;
     if (nextPlan && state.billing.plan !== "pro") {
       state.billing.plan = nextPlan;
     }

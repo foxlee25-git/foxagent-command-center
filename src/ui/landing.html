@@ -223,6 +223,17 @@
       document.querySelectorAll('.t-tab').forEach(b => b.classList.remove('active'));
       el.classList.add('active');
     }
+    function track(event, props) {
+      try {
+        const payload = JSON.stringify({ event, props: props || {} });
+        if (navigator.sendBeacon) navigator.sendBeacon('/api/analytics', new Blob([payload], { type: 'application/json' }));
+        else fetch('/api/analytics', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true });
+      } catch {}
+    }
+    track('landing_view', { path: location.pathname });
+    document.querySelectorAll('#pricing a.btn').forEach(function(a) {
+      a.addEventListener('click', function() { track('checkout_click', { label: a.textContent.trim() }); });
+    });
   </script>
 </body>
 </html>

@@ -112,6 +112,48 @@ function renderLegalPage(title, updated, sections) {
 </html>`;
 }
 
+const ALLOWED_FUNNEL_EVENTS = new Set([
+  "landing_view",
+  "signup_complete",
+  "first_skill_run",
+  "pro_theme_preview",
+  "checkout_click",
+  "payment_succeeded",
+]);
+const funnelCounts = Object.fromEntries([...ALLOWED_FUNNEL_EVENTS].map((e) => [e, 0]));
+
+function recordFunnelEvent(event, props = {}) {
+  if (!ALLOWED_FUNNEL_EVENTS.has(event)) return false;
+  funnelCounts[event] = (funnelCounts[event] || 0) + 1;
+  const phKey = (process.env.POSTHOG_KEY || "").trim();
+  if (phKey) {
+    const phHost = (process.env.POSTHOG_HOST || "https://us.i.posthog.com").replace(/\/+$/, "");
+    fetch(`${phHost}/capture/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        api_key: phKey,
+        event,
+        distinct_id: String(props.distinctId || "anonymous"),
+        properties: { ...props, source: "foxlee.me" },
+      }),
+      signal: AbortSignal.timeout(2500),
+    }).catch(() => {});
+  }
+  return true;
+}
+
+function injectAnalyticsSnippet(html) {
+  const tags = [];
+  const plausible = (process.env.PLAUSIBLE_DOMAIN || "").trim();
+  if (plausible) {
+    const safeDomain = plausible.replace(/[^a-zA-Z0-9.-]/g, "");
+    tags.push(`<script defer data-domain="${safeDomain}" src="https://plausible.io/js/script.js"></script>`);
+  }
+  if (!tags.length) return html;
+  return html.replace("</head>", `  ${tags.join("\n  ")}\n</head>`);
+}
+
 await loadEnvFile();
 const PORT = Number(process.env.PORT || 3789);
 const HOST = process.env.HOST || (isPublicWebMode() ? "0.0.0.0" : "127.0.0.1");
@@ -121,7 +163,7 @@ export async function handleWebRequest(req, res) {
     const proto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim();
     const url = new URL(req.url || "/", `${proto}://${req.headers.host || "localhost"}`);
 
-    // Health check (for Railway / Fly.io / Render)
+    // Health check (for Vercel / Railway / Render)
     if (req.method === "GET" && url.pathname === "/healthz") {
       return sendJson(res, 200, {
         ok: true,
@@ -129,7 +171,17 @@ export async function handleWebRequest(req, res) {
         publicMode: isPublicWebMode(),
         authEnabled: getSupabaseConfig().enabled,
         tools: toolRegistry.size,
+        funnel: funnelCounts,
       });
+    }
+
+    // Privacy-first 6-event launch funnel telemetry
+    if (req.method === "POST" && url.pathname === "/api/analytics") {
+      const raw = await readBody(req);
+      let body = {};
+      try { body = JSON.parse(raw || "{}"); } catch {}
+      const accepted = recordFunnelEvent(String(body.event || ""), body.props || {});
+      return sendJson(res, accepted ? 200 : 400, { ok: accepted });
     }
 
     // Legal Compliance Pages (Required by Polar.sh / Lemon Squeezy / Stripe)
@@ -187,6 +239,7 @@ export async function handleWebRequest(req, res) {
     }
 
     if (req.method === "GET" && url.pathname === "/auth/callback") {
+      recordFunnelEvent("signup_complete");
       // Supabase returns #access_token=... in fragment; store cookie and redirect cleanly to /app
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(`<!doctype html><html><body style="background:#121316;color:#f4f1ec;font-family:sans-serif;padding:40px;text-align:center">
@@ -224,7 +277,9 @@ export async function handleWebRequest(req, res) {
       const rootPage = process.env.ROOT_PAGE || (process.env.VERCEL === "1" ? "landing" : "app");
       const serveLanding = (url.pathname === "/" || url.pathname === "/index.html") && rootPage === "landing";
       if (serveLanding) {
-        const landingHtml = await fs.readFile(path.join(ROOT, "src", "ui", "landing.html"), "utf-8");
+        const landingHtml = injectAnalyticsSnippet(
+          await fs.readFile(path.join(ROOT, "src", "ui", "landing.html"), "utf-8")
+        );
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
@@ -232,7 +287,7 @@ export async function handleWebRequest(req, res) {
         res.end(landingHtml);
         return;
       }
-      const html = await fs.readFile(HTML_PATH, "utf-8");
+      const html = injectAnalyticsSnippet(await fs.readFile(HTML_PATH, "utf-8"));
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
@@ -243,7 +298,9 @@ export async function handleWebRequest(req, res) {
 
     // Overseas Pixel Landing Page
     if (req.method === "GET" && url.pathname === "/landing") {
-      const landingHtml = await fs.readFile(path.join(ROOT, "src", "ui", "landing.html"), "utf-8");
+      const landingHtml = injectAnalyticsSnippet(
+        await fs.readFile(path.join(ROOT, "src", "ui", "landing.html"), "utf-8")
+      );
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
@@ -342,6 +399,9 @@ export async function handleWebRequest(req, res) {
           label: `Billing Webhook (${planId.toUpperCase()})`,
         })
       );
+      if (!snapshot.topupDuplicate) {
+        recordFunnelEvent("payment_succeeded", { planId, distinctId: targetUserId || "anonymous" });
+      }
       return sendJson(res, 200, {
         ok: true,
         duplicate: Boolean(snapshot.topupDuplicate),
