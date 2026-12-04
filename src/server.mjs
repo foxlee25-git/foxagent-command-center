@@ -62,6 +62,8 @@ function parseDataDir() {
     if (arg.startsWith("--data-dir=")) return arg.slice("--data-dir=".length);
     if (arg.startsWith("--data_dir=")) return arg.slice("--data_dir=".length);
   }
+  if (process.env.DATA_DIR) return process.env.DATA_DIR;
+  if (process.env.VERCEL) return path.join(os.tmpdir(), "fox-ai-office-data");
   return path.join(PLUGIN_ROOT, "data");
 }
 

@@ -39,6 +39,11 @@ async function loadEnvFile() {
 }
 
 function readBody(req) {
+  if (req.readableEnded && req.body !== undefined) {
+    if (Buffer.isBuffer(req.body)) return Promise.resolve(req.body.toString("utf-8"));
+    if (typeof req.body === "string") return Promise.resolve(req.body);
+    return Promise.resolve(JSON.stringify(req.body));
+  }
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -111,9 +116,10 @@ await loadEnvFile();
 const PORT = Number(process.env.PORT || 3789);
 const HOST = process.env.HOST || (isPublicWebMode() ? "0.0.0.0" : "127.0.0.1");
 
-const webServer = http.createServer(async (req, res) => {
+export async function handleWebRequest(req, res) {
   try {
-    const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    const proto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim();
+    const url = new URL(req.url || "/", `${proto}://${req.headers.host || "localhost"}`);
 
     // Health check (for Railway / Fly.io / Render)
     if (req.method === "GET" && url.pathname === "/healthz") {
@@ -215,7 +221,8 @@ const webServer = http.createServer(async (req, res) => {
 
     // Main Pixel AI Office UI (supports ROOT_PAGE=landing so "/" can show marketing landing & "/app" shows studio)
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/app")) {
-      const serveLanding = (url.pathname === "/" || url.pathname === "/index.html") && process.env.ROOT_PAGE === "landing";
+      const rootPage = process.env.ROOT_PAGE || (process.env.VERCEL === "1" ? "landing" : "app");
+      const serveLanding = (url.pathname === "/" || url.pathname === "/index.html") && rootPage === "landing";
       if (serveLanding) {
         const landingHtml = await fs.readFile(path.join(ROOT, "src", "ui", "landing.html"), "utf-8");
         res.writeHead(200, {
@@ -351,13 +358,19 @@ const webServer = http.createServer(async (req, res) => {
       content: [{ type: "text", text: err?.message || "Internal server error" }],
     });
   }
-});
+}
 
-webServer.listen(PORT, HOST, () => {
-  console.log(`[Fox AI Office Web SaaS] Listening on http://${HOST}:${PORT} (publicMode=${isPublicWebMode()})`);
-  console.log(`  UI:       http://${HOST}:${PORT}/`);
-  console.log(`  Landing:  http://${HOST}:${PORT}/landing`);
-  console.log(`  Legal:    /terms · /privacy · /refund`);
-  console.log(`  Health:   http://${HOST}:${PORT}/healthz`);
-  console.log(`  Webhook:  POST http://${HOST}:${PORT}/api/webhooks/billing`);
-});
+const isDirectEntry =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectEntry) {
+  const webServer = http.createServer(handleWebRequest);
+  webServer.listen(PORT, HOST, () => {
+    console.log(`[Fox AI Office Web SaaS] Listening on http://${HOST}:${PORT} (publicMode=${isPublicWebMode()})`);
+    console.log(`  UI:       http://${HOST}:${PORT}/`);
+    console.log(`  Landing:  http://${HOST}:${PORT}/landing`);
+    console.log(`  Legal:    /terms · /privacy · /refund`);
+    console.log(`  Health:   http://${HOST}:${PORT}/healthz`);
+    console.log(`  Webhook:  POST http://${HOST}:${PORT}/api/webhooks/billing`);
+  });
+}

@@ -1,9 +1,11 @@
 // Lightweight Supabase Auth & Public-Mode Guard (zero external deps, Node 24 native fetch)
 
 export function isPublicWebMode() {
+  if (process.env.APP_MODE === "local") return false;
   return (
     process.env.APP_MODE === "web_public" ||
-    process.env.NODE_ENV === "production"
+    process.env.NODE_ENV === "production" ||
+    process.env.VERCEL === "1"
   );
 }
 

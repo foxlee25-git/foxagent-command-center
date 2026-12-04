@@ -3,7 +3,11 @@
   "version": "4.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
+    "build": "node src/build.mjs",
     "build:ui": "node src/build.mjs",
     "start": "node src/server.mjs",
     "web": "node src/web-server.mjs"
