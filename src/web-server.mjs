@@ -284,6 +284,12 @@ export async function handleWebRequest(req, res) {
       res.end();
       return;
     }
+    if (req.method === "GET" && url.pathname === "/favicon.svg") {
+      const svg = await fs.readFile(path.join(ROOT, "public", "favicon.svg"), "utf-8");
+      res.writeHead(200, { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=86400" });
+      res.end(svg);
+      return;
+    }
 
     // Main Pixel AI Office UI (supports ROOT_PAGE=landing so "/" can show marketing landing & "/app" shows studio)
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/app")) {
@@ -367,7 +373,20 @@ export async function handleWebRequest(req, res) {
         }
       }
 
-      const result = await runWithUserContext(user, () => entry.cb(args));
+      const guestKey = String(req.headers["x-fox-byok-key"] || "").trim();
+      const guestByok = guestKey
+        ? {
+            apiKey: guestKey,
+            provider: String(req.headers["x-fox-byok-provider"] || "openrouter").trim(),
+            baseUrl: String(req.headers["x-fox-byok-base"] || "").trim(),
+            fastModel: String(req.headers["x-fox-byok-fast"] || "").trim(),
+            proModel: String(req.headers["x-fox-byok-pro"] || "").trim(),
+            byokEnabled: req.headers["x-fox-byok-enabled"] !== "0",
+          }
+        : null;
+      const reqCtx = user || guestByok ? { ...(user || {}), guestByok } : null;
+
+      const result = await runWithUserContext(reqCtx, () => entry.cb(args));
       return sendJson(res, 200, result);
     }
 

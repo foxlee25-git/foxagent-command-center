@@ -961,9 +961,12 @@ async function buildSnapshot(extra = {}) {
   const rejectCount = state.reviews.filter((r) => r.status === "reject").length;
   const hotIntelCount = state.intel.filter((i) => i.urgency === "hot").length;
 
-  const billing = state.billing || defaultBilling();
+  const { gateway: effectiveGateway, billing } = getEffectiveGatewayAndBilling(state);
   ensureDailyCounter(billing);
-  const currentUser = getCurrentUser();
+  const rawUser = getCurrentUser();
+  const currentUser = rawUser?.id
+    ? { id: rawUser.id, email: rawUser.email || "", name: rawUser.name || "", avatar: rawUser.avatar || "" }
+    : null;
   const supaCfg = getSupabaseConfig();
   const publicMode = isPublicWebMode();
 
@@ -1015,7 +1018,7 @@ async function buildSnapshot(extra = {}) {
       plans: getPublicPlans(),
       transactions: (billing.transactions || []).slice(0, 20),
     },
-    gateway: sanitizeGateway(state.gateway),
+    gateway: sanitizeGateway(effectiveGateway),
     runs: (state.runs || []).slice(0, 25),
     conversations: conversations.items.slice(0, 30),
     dispatchLog: state.dispatchLog.slice(0, 20),
@@ -1482,14 +1485,37 @@ registerAppTool(
 // ---------------------------------------------------------------------------
 // External Engine Dispatch (OpenClaw/MyClaw, Hermes Gateway, Custom Webhook)
 // ---------------------------------------------------------------------------
+function getEffectiveGatewayAndBilling(state) {
+  const baseGw = state.gateway || defaultGateway();
+  const baseBill = state.billing || defaultBilling();
+  const guestByok = getCurrentUser()?.guestByok;
+  if (!guestByok?.apiKey) {
+    return { gateway: baseGw, billing: baseBill };
+  }
+  return {
+    gateway: {
+      ...baseGw,
+      provider: guestByok.provider || baseGw.provider,
+      baseUrl: guestByok.baseUrl || baseGw.baseUrl,
+      fastModel: guestByok.fastModel || baseGw.fastModel,
+      proModel: guestByok.proModel || baseGw.proModel,
+      apiKey: guestByok.apiKey,
+    },
+    billing: {
+      ...baseBill,
+      byokEnabled: guestByok.byokEnabled !== false,
+    },
+  };
+}
+
 async function executeAgainstEngine(engine, { title, prompt, model, role, tags }) {
   const started = Date.now();
   if (engine?.kind === "hosted_cloud") {
     const state = await loadState();
-    const billing = state.billing || defaultBilling();
+    const { gateway, billing } = getEffectiveGatewayAndBilling(state);
     const tier = model || (role === "collector" ? "flash" : "pro");
     const res = await runHostedCompletion({
-      gateway: state.gateway || defaultGateway(),
+      gateway,
       billing,
       tier,
       title,
@@ -2882,11 +2908,13 @@ registerAppTool(
     _meta: APP_ONLY,
   },
   async (args) => {
+    const isAnonymousPublic = isPublicWebMode() && !getCurrentUser()?.id;
     await mutateState((state) => {
       if (!state.gateway) state.gateway = defaultGateway();
       if (args.provider) state.gateway.provider = args.provider;
       if (args.baseUrl !== undefined) state.gateway.baseUrl = args.baseUrl.trim();
-      if (args.apiKey !== undefined && args.apiKey !== "••••••••") {
+      // Never persist unauthenticated guest BYOK keys to shared public /tmp storage (guests send key per-request via HTTPS header)
+      if (!isAnonymousPublic && args.apiKey !== undefined && args.apiKey !== "••••••••") {
         state.gateway.apiKey = args.apiKey.trim() ? encryptSecret(args.apiKey.trim()) : "";
       }
       if (args.fastModel) state.gateway.fastModel = args.fastModel.trim();

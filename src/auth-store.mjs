@@ -177,7 +177,7 @@ export async function saveUserStateToSupabase(user, state) {
     const workspacePayload = {
       user_id: user.id,
       state_json: state,
-      encrypted_byok_key: String(state.gateway?.byokApiKey || ""),
+      encrypted_byok_key: String(state.gateway?.apiKey || ""),
       updated_at: now,
     };
 

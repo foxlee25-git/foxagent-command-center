@@ -684,6 +684,27 @@ async function switchStudioTheme(themeId) {
   await callTool("app_set_theme", { theme: ui.theme }, true);
 }
 
+const GUEST_BYOK_STORAGE_KEY = "fox_guest_byok_v1";
+function loadGuestByok() {
+  if (!IS_STANDALONE_WEB) return null;
+  try {
+    const raw = localStorage.getItem(GUEST_BYOK_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+function saveGuestByok(cfg) {
+  if (!IS_STANDALONE_WEB) return;
+  try {
+    if (!cfg || !cfg.apiKey) {
+      localStorage.removeItem(GUEST_BYOK_STORAGE_KEY);
+    } else {
+      localStorage.setItem(GUEST_BYOK_STORAGE_KEY, JSON.stringify(cfg));
+    }
+  } catch {}
+}
+
 async function callTool(name, args = {}, silent = false) {
   if (!silent) {
     ui.busy = true;
@@ -692,9 +713,19 @@ async function callTool(name, args = {}, silent = false) {
   try {
     let res;
     if (IS_STANDALONE_WEB) {
+      const headers = { "Content-Type": "application/json" };
+      const guestByok = loadGuestByok();
+      if (guestByok?.apiKey) {
+        headers["X-Fox-Byok-Key"] = guestByok.apiKey;
+        headers["X-Fox-Byok-Provider"] = guestByok.provider || "openrouter";
+        if (guestByok.baseUrl) headers["X-Fox-Byok-Base"] = guestByok.baseUrl;
+        if (guestByok.fastModel) headers["X-Fox-Byok-Fast"] = guestByok.fastModel;
+        if (guestByok.proModel) headers["X-Fox-Byok-Pro"] = guestByok.proModel;
+        headers["X-Fox-Byok-Enabled"] = guestByok.byokEnabled === false ? "0" : "1";
+      }
       const httpRes = await fetch("/api/tool", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ name, arguments: args }),
       });
       res = await httpRes.json();
@@ -1307,9 +1338,12 @@ function renderSkillsTab(snap) {
                                 <span class="badge badge-info">${esc(pr.category)}</span>
                               </div>
                             </div>
-                            <button class="btn btn-xs btn-primary" data-install-preset="${idx}" ${ui.busy ? "disabled" : ""}>
-                              一键安装并套 UI
-                            </button>
+                            <div class="row" style="gap:6px">
+                              <button class="btn btn-xs btn-primary" style="flex:1" data-install-preset="${idx}" ${ui.busy ? "disabled" : ""}>
+                                ${tr("Install & Wrap UI", "一键安装并套 UI")}
+                              </button>
+                              <button class="btn btn-xs" title="${tr("Copy shareable deep-link", "复制直达分享链接")}" data-copy-preset-link="${esc(pr.slug)}">🔗</button>
+                            </div>
                           </div>`
                         ).join("")}
                       </div>`
@@ -2492,8 +2526,10 @@ function renderLiveRunsSection(snap) {
             <div class="result-output">${renderLiteMarkdown(r.output)}</div>
             <div class="row" style="justify-content:space-between">
               <span class="item-meta" style="margin:0">${fmtTime(r.createdAt)}</span>
-              <div class="row" style="gap:6px">
-                <button class="btn btn-xs" data-copy-run="${esc(r.id)}">${tr("Copy Output", "复制结果")}</button>
+              <div class="row" style="gap:6px;flex-wrap:wrap">
+                <button class="btn btn-xs" data-copy-run="${esc(r.id)}">📋 ${tr("Copy", "复制")}</button>
+                <button class="btn btn-xs" data-download-run="${esc(r.id)}">⬇ .md</button>
+                <button class="btn btn-xs" data-task-run="${esc(r.id)}">📌 ${tr("To Task", "转任务")}</button>
                 <button class="btn btn-xs btn-primary" data-push-run-intel="${esc(r.id)}">${tr("Save to Intel", "存入情报流")}</button>
               </div>
             </div>
@@ -2949,9 +2985,30 @@ function bindEvents() {
     const proModel = document.getElementById("gw-pro").value.trim();
     const dailyCapCredits = Number(document.getElementById("gw-cap").value) || 200;
     const byokEnabled = Boolean(document.getElementById("gw-byok").checked);
+    if (IS_STANDALONE_WEB && !ui.snapshot?.meta?.user) {
+      const prev = loadGuestByok() || {};
+      const nextKey = apiKey === "" ? "" : apiKey === "••••••••" ? prev.apiKey || "" : apiKey;
+      saveGuestByok(
+        nextKey
+          ? { provider, baseUrl, apiKey: nextKey, fastModel, proModel, byokEnabled: byokEnabled || Boolean(nextKey) }
+          : null
+      );
+    }
     await callTool("app_save_gateway", { provider, baseUrl, apiKey, fastModel, proModel });
     const ok = await callTool("app_update_billing_prefs", { dailyCapCredits, byokEnabled });
-    if (ok) toast(tr("Encrypted gateway & billing settings saved", "加密网关与限额配置已保存"), "success");
+    if (ok) {
+      toast(
+        tr(
+          IS_STANDALONE_WEB && !ui.snapshot?.meta?.user
+            ? "BYOK key saved privately in your browser (cold-start safe!)"
+            : "Encrypted gateway & billing settings saved",
+          IS_STANDALONE_WEB && !ui.snapshot?.meta?.user
+            ? "BYOK 密钥已安全存在你本机浏览器（永不因无服务器重启丢失）"
+            : "加密网关与限额配置已保存"
+        ),
+        "success"
+      );
+    }
   });
 
   document.querySelector('[data-action="clear-runs"]')?.addEventListener("click", async () => {
@@ -2985,6 +3042,53 @@ function bindEvents() {
         summary: run.output.slice(0, 220),
       });
       if (ok) toast(tr("Saved to Intel Feed!", "已写入热点情报流"), "success");
+    });
+  });
+
+  document.querySelectorAll("[data-download-run]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-download-run");
+      const run = (ui.snapshot?.runs || []).find((r) => r.id === id);
+      if (!run) return;
+      const slug = String(run.title || "fox-output").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 42) || "fox-output";
+      const md = `# ${run.title}\n\n- Model: ${run.model || "-"}\n- Generated: ${run.createdAt || ""}\n\n---\n\n${run.output || ""}\n`;
+      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${slug}.md`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      toast(tr(`Downloaded ${slug}.md`, `已下载 ${slug}.md`), "success");
+    });
+  });
+
+  document.querySelectorAll("[data-task-run]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-task-run");
+      const run = (ui.snapshot?.runs || []).find((r) => r.id === id);
+      if (!run) return;
+      const ok = await callTool("upsert_task", {
+        title: String(run.title || "AI Output Follow-up").slice(0, 80),
+        owner: "fox-cloud",
+        status: "todo",
+        priority: "P1",
+        notes: String(run.output || "").slice(0, 500),
+      });
+      if (ok) toast(tr("Added to Kanban Tasks!", "已转为任务看板卡片"), "success");
+    });
+  });
+
+  document.querySelectorAll("[data-copy-preset-link]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const slug = btn.getAttribute("data-copy-preset-link");
+      const base = IS_STANDALONE_WEB ? `${location.origin}/app` : "https://foxlee.me/app";
+      const shareUrl = `${base}?preset=${encodeURIComponent(slug)}&theme=${encodeURIComponent(ui.theme || "obsidian-studio")}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        toast(tr("Share link copied!", "直达分享链接已复制！"), "success");
+      } catch {
+        toast(shareUrl, "info");
+      }
     });
   });
 
@@ -3893,10 +3997,57 @@ app.onhostcontextchanged = (ctx) => {
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
 };
 
+async function applyUrlDeepLinks() {
+  if (!IS_STANDALONE_WEB) return;
+  try {
+    const params = new URLSearchParams(location.search);
+    const themeParam = params.get("theme");
+    const tabParam = params.get("tab");
+    const presetParam = params.get("preset");
+    const billingParam = params.get("billing");
+
+    if (themeParam && THEMES.some((t) => t.id === themeParam)) {
+      switchStudioTheme(themeParam);
+    }
+    if (tabParam && ["radar", "skills", "workflow", "engines", "drafts", "supervisor", "kanban", "intel"].includes(tabParam)) {
+      ui.activeTab = tabParam;
+    }
+    if (billingParam === "1" || billingParam === "true") {
+      ui.showBillingModal = true;
+    }
+    if (presetParam) {
+      const pr = COMMUNITY_SKILL_PRESETS.find((p) => p.slug === presetParam);
+      if (pr) {
+        ui.activeTab = "skills";
+        const existing = (ui.snapshot?.skills || []).find((s) => s.slug === pr.slug || s.id === pr.slug);
+        if (existing) {
+          ui.selectedSkillId = existing.id;
+        } else {
+          const res = await callTool("app_install_skill", {
+            sourceType: "markdown",
+            slug: pr.slug,
+            markdown: pr.markdown,
+            displayName: pr.displayName,
+            icon: pr.icon,
+            category: pr.category,
+          }, true);
+          if (res?.installedSkill) {
+            ui.selectedSkillId = res.installedSkill.id;
+          }
+        }
+        toast(tr(`Loaded skill app: ${pr.displayName}`, `已直达技能应用：${pr.displayName}`), "success");
+      }
+    }
+  } catch {
+    // ignore malformed query strings
+  }
+}
+
 async function boot() {
   if (IS_STANDALONE_WEB) {
     try {
       await callTool("app_refresh_state", {}, true);
+      await applyUrlDeepLinks();
       render();
     } catch (err) {
       const root = document.getElementById("root");
