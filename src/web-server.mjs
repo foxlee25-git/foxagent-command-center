@@ -273,10 +273,15 @@ export async function handleWebRequest(req, res) {
       return;
     }
 
-    // robots.txt for SEO
+    // robots.txt & favicon
     if (req.method === "GET" && url.pathname === "/robots.txt") {
       res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\n");
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/favicon.ico") {
+      res.writeHead(204);
+      res.end();
       return;
     }
 

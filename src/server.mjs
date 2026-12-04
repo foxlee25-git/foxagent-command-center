@@ -60,6 +60,7 @@ const PLUGIN_ROOT = path.resolve(__dirname, "..");
 
 const APP_URI = "ui://command-center/app.html";
 export const HTML_PATH = process.env.COMMAND_CENTER_HTML || path.join(PLUGIN_ROOT, "dist", "app.html");
+export const LANDING_HTML_PATH = path.join(PLUGIN_ROOT, "src", "ui", "landing.html");
 
 function parseDataDir() {
   for (const arg of process.argv.slice(2)) {
@@ -2966,4 +2967,27 @@ if (isDirectEntry) {
     console.error("[agent-command-center] Fatal error:", err);
     process.exit(1);
   });
+}
+
+// Vercel Zero-Config Node Backend Entrypoint (used when Vercel auto-mounts src/server.mjs)
+let _vercelWebHandler = null;
+export default async function vercelHandler(req, res) {
+  try {
+    if (!_vercelWebHandler) {
+      const mod = await import("./web-server.mjs");
+      _vercelWebHandler = mod.handleWebRequest;
+    }
+    return await _vercelWebHandler(req, res);
+  } catch (err) {
+    console.error("[fox-ai-office-vercel] Unhandled error:", err);
+    if (!res.headersSent) {
+      res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+    }
+    res.end(
+      JSON.stringify({
+        ok: false,
+        error: err?.message || String(err),
+      })
+    );
+  }
 }

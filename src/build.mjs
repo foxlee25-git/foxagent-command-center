@@ -60,6 +60,17 @@ async function build() {
   await fs.mkdir(distDir, { recursive: true });
   const outPath = path.join(distDir, "app.html");
   await fs.writeFile(outPath, finalHtml, "utf-8");
+
+  // Also mirror theme images into public/assets/themes for Vercel Edge CDN static serving
+  const pubThemesDir = path.join(ROOT, "public", "assets", "themes");
+  await fs.mkdir(pubThemesDir, { recursive: true });
+  for (const id of THEME_IDS) {
+    const srcImg = path.join(ROOT, "assets", "themes", `${id}.jpg`);
+    try {
+      await fs.copyFile(srcImg, path.join(pubThemesDir, `${id}.jpg`));
+    } catch {}
+  }
+
   console.log(`Built ${outPath} (${(Buffer.byteLength(finalHtml, "utf-8") / 1024).toFixed(1)} KB)`);
 }
 
